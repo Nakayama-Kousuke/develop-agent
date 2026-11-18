@@ -97,6 +97,9 @@ class AgentManager:
         if codex_sandbox not in {"workspace-write", "danger-full-access"}:
             raise ValueError("Unsupported Codex sandbox")
         self.codex_sandbox = codex_sandbox
+        self.completion_sandbox = os.environ.get("DEVELOP_AGENT_COMPLETION_SANDBOX", "danger-full-access")
+        if self.completion_sandbox not in {"workspace-write", "danger-full-access"}:
+            raise ValueError("DEVELOP_AGENT_COMPLETION_SANDBOX must be workspace-write or danger-full-access")
         self.process_env = process_env
         local_cli = project_root / "app" / "cli" / "node_modules" / ".bin" / "codex"
         self.cli_paths = {"codex": cli_path or (str(local_cli) if local_cli.exists() else shutil.which("codex")), "claude": shutil.which("claude")}
@@ -264,9 +267,9 @@ class AgentManager:
                     command += ["--add-dir", str(directory)]
                 if run["model"]:
                     command += ["--model", run["model"]]
-                command += ["--output-schema", str(schema_path), "--sandbox", "workspace-write", "-"]
+                command += ["--output-schema", str(schema_path), "--sandbox", self.completion_sandbox, "-"]
             else:
-                command = claude_command(self.cli_paths["claude"], run["model"], schema_path, [*directories, SKILL_ROOT], "workspace-write")
+                command = claude_command(self.cli_paths["claude"], run["model"], schema_path, [*directories, SKILL_ROOT], self.completion_sandbox)
             result = run_streamed(command, prompt, target_path, run["provider"], lambda activity: self._record_activity(run_id, activity), self.cancel_events[run_id], self.process_env)
             with self.lock:
                 self.runs[run_id]["cancelable"] = False
