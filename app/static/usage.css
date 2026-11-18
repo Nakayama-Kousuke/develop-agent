@@ -1,0 +1,26 @@
+/* Top bar usage and resource meters. */
+.topbar { min-height:73px; height:auto; flex-wrap:wrap; gap:6px 24px; padding-top:8px; padding-bottom:8px }
+.usage-bar { flex:1 1 560px; min-width:0; display:flex; flex-direction:column; gap:5px; align-items:flex-end; font:11px 'Noto Sans JP',sans-serif; letter-spacing:0; color:#a8b6aa }
+.usage-row { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:3px 18px; min-height:19px; align-items:center }
+.u-group { display:inline-flex; align-items:center; gap:9px }
+.u-name { color:#e2e9e3; font-size:11px; font-weight:700 }
+.u-plan { color:#8fb59a; border:1px solid #3a5242; border-radius:3px; padding:0 5px; font-size:9px; text-transform:uppercase }
+.u-age,.u-missing { color:#76847a; font-size:10px }
+.u-meter { display:inline-flex; align-items:center; gap:5px; cursor:help }
+.u-label { font-style:normal; color:#8c9a8e; font-size:10px }
+.u-meter em { font-style:normal; font-family:'DM Mono',monospace; font-size:10px; min-width:3.2em; color:#d3ddd4 }
+.u-bar { width:52px; height:6px; border-radius:3px; background:#232c25; overflow:hidden }
+.u-fill { display:block; height:100%; border-radius:3px; background:#7fcf8a }
+.u-meter.warn .u-fill { background:#e8b85a }
+.u-meter.high .u-fill { background:#e87c6f }
+.u-meter.warn em { color:#f0cd8a }
+.u-meter.high em { color:#f2a398 }
+.u-meter.dim { opacity:.55 }
+.u-refresh { border:1px solid #3a4a3d; background:#1a211b; color:#b7c8b9; border-radius:4px; padding:0 7px; font-size:11px; line-height:17px; cursor:pointer }
+.u-refresh:hover:not(:disabled) { border-color:#5d7a62; color:#e2f0e3 }
+.u-refresh:disabled { opacity:.6; cursor:progress }
+@media (max-width:900px) {
+  .topbar { padding-left:16px; padding-right:16px }
+  .usage-bar { align-items:flex-start; flex-basis:100% }
+  .usage-row { justify-content:flex-start }
+}

@@ -10,6 +10,8 @@ from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
+from app import usage
+
 
 def tool_activity(event: dict, provider: str) -> list[dict]:
     """Convert one CLI event and provider into visible activity updates."""
@@ -81,6 +83,8 @@ def run_streamed(command: list[str], prompt: str, cwd: str | Path, provider: str
                         continue
                     if not isinstance(event, dict):
                         continue
+                    if provider == "claude" and event.get("type") == "rate_limit_event":
+                        usage.record_claude_event(event)
                     for activity in tool_activity(event, provider):
                         on_activity(activity)
                 process.wait()

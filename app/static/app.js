@@ -2,6 +2,7 @@ import { renderMarkdown, setEvidenceRepository } from './markdown.mjs';
 import { htmlSection, renderHtmlDocument } from './html-document.mjs';
 import { openFileBrowser } from './files.mjs';
 import { initHome, renderApproval, showHome } from './home.mjs';
+import { initUsage } from './usage.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 const outcomeLabels = { supported: '仮説を支持', not_supported: '仮説を支持せず', inconclusive: '判断保留' };
@@ -930,6 +931,7 @@ async function pollRun(runId, taskId, repository) {
       continue;
     }
     state.activeRuns.delete(taskId);
+    window.dispatchEvent(new Event('agent-run-finished'));
     await refreshTasks();
     if (state.task?.id === taskId) {
       state.task = await api(`/api/tasks/${taskId}`);
@@ -1427,6 +1429,7 @@ async function main() {
   /** Initialize the local workspace; return when its first view is ready. */
   bindChatResize();
   bindEvents();
+  initUsage({ toast });
   initHome({ api, toast, openTask: openHomeTask, createTask: createHomeTask, models: () => state.modelCatalog, providers: () => state.agentAvailability });
   setInterval(() => refreshUntrackedRun().catch(() => {}), 1500);
   setInterval(() => { if (state.tasks.some(isTaskBusy)) refreshTasks().catch(() => {}); }, 3000);
