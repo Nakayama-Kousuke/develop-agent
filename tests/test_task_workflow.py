@@ -1,12 +1,14 @@
 """Verify task-owned branches and conversion of old project records."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from app.agent import AgentManager
 from app.storage import append_report, read_chat, read_task, report_draft_path, set_implementation, set_readiness, task_dir, update_task, write_text
@@ -341,6 +343,18 @@ class TaskWorkflowTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"作業場所に未コミットの変更が残っています（1 件: leftover.txt）"):
             self.service.reconcile_agent_commit(operations["commit"], operations["merge"])
 
+    def test_completion_sandbox_can_be_restricted_by_environment(self):
+        """Use the restricted sandbox for completion runs only when the environment asks for it, and reject unknown values."""
+        record = self.repo.parent / "argv-restricted.json"
+        script = f"import json\nopen({str(record)!r}, 'w').write(json.dumps(sys.argv))\n"
+        with patch.dict(os.environ, {"DEVELOP_AGENT_COMPLETION_SANDBOX": "workspace-write"}):
+            self.run_completion(FAKE_COMPLETION.replace("prompt = sys.stdin.read()\n", "prompt = sys.stdin.read()\n" + script, 1) + "complete(['api.txt', 'ui.txt'])\n", "")
+            argv = json.loads(record.read_text(encoding="utf-8"))
+            self.assertEqual(argv[argv.index("--sandbox") + 1], "workspace-write")
+        with patch.dict(os.environ, {"DEVELOP_AGENT_COMPLETION_SANDBOX": "bogus"}):
+            with self.assertRaisesRegex(ValueError, "DEVELOP_AGENT_COMPLETION_SANDBOX"):
+                AgentManager(self.service.tasks_root, self.repo, cli_path="/bin/true", workflow=self.service)
+
     def test_completion_agent_may_write_both_checkouts(self):
         """List the task checkout and the target checkout as writable so Git can commit and merge in both."""
         record = self.repo.parent / "argv.json"
@@ -350,6 +364,7 @@ class TaskWorkflowTest(unittest.TestCase):
         added = [argv[index + 1] for index, value in enumerate(argv) if value == "--add-dir"]
         self.assertIn(str(self.repo), added)
         self.assertIn(str(self.service.git.worktrees / task["branch"].replace("/", "__")), added)
+        self.assertEqual(argv[argv.index("--sandbox") + 1], "danger-full-access")
         admin = [path for path in added if "/.git/worktrees/" in path]
         self.assertEqual(len(admin), 1)
         self.assertTrue(admin[0].endswith(task["branch"].replace("/", "__")))
