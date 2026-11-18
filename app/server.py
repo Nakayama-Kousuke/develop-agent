@@ -2,6 +2,7 @@
 
 import json
 import mimetypes
+import os
 import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,7 +30,7 @@ KATEX_ROOT = Path(__file__).resolve().parent / "cli" / "node_modules" / "katex" 
 TASKS_ROOT = PROJECT_ROOT / "tasks"
 PROJECTS_ROOT = PROJECT_ROOT / "projects"
 WORKFLOW = TaskWorkflowService(PROJECT_ROOT, TASKS_ROOT, PROJECTS_ROOT)
-AGENT = AgentManager(TASKS_ROOT, PROJECT_ROOT, workflow=WORKFLOW)
+AGENT = AgentManager(TASKS_ROOT, PROJECT_ROOT, workflow=WORKFLOW, codex_sandbox=os.environ.get("DEVELOP_AGENT_CODEX_SANDBOX", "danger-full-access"))
 WORKFLOW.agent = AGENT
 REGISTRY = RepositoryRegistry(PROJECT_ROOT / ".codex" / "repositories.local.json", AGENT.cli_paths["codex"], TASKS_ROOT)
 

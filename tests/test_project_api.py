@@ -1,12 +1,14 @@
 """Exercise task creation through the local HTTP API."""
 
 import json
+import os
 import subprocess
 import tempfile
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -87,6 +89,23 @@ class TaskApiTest(unittest.TestCase):
                 http.server_close()
                 thread.join(timeout=2)
                 server.REGISTRY = previous
+
+    def test_agent_runs_directly_by_default_and_can_be_restricted(self):
+        """Run registered repositories' Agents without the sandbox unless the environment restricts them."""
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "sample"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q", "-b", "dev"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "初期化"], cwd=repo, check=True)
+            config = Path(temporary) / "repositories.json"
+            config.write_text(json.dumps([{"id": "sample", "name": "Sample", "path": str(repo)}]), encoding="utf-8")
+            with patch.dict(os.environ):
+                os.environ.pop("DEVELOP_AGENT_CODEX_SANDBOX", None)
+                self.assertEqual(RepositoryRegistry(config, None, Path(temporary) / "a", Path(temporary)).get("sample").agent.codex_sandbox, "danger-full-access")
+                os.environ["DEVELOP_AGENT_CODEX_SANDBOX"] = "workspace-write"
+                self.assertEqual(RepositoryRegistry(config, None, Path(temporary) / "b", Path(temporary)).get("sample").agent.codex_sandbox, "workspace-write")
 
     def test_root_and_child_creation_routes(self):
         """Create root and child over HTTP and verify separate branches."""

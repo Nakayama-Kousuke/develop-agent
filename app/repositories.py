@@ -91,7 +91,7 @@ class RepositoryRegistry:
             sync_record_links(tasks_root, "task.json", "title")
             sync_record_links(projects_root, "project.json", "name")
             workflow = TaskWorkflowService(root, tasks_root, projects_root)
-            sandbox = os.environ.get("DEVELOP_AGENT_CODEX_SANDBOX", "danger-full-access" if entry.get("gpu") and Path("/dev/dxg").exists() else "workspace-write")
+            sandbox = os.environ.get("DEVELOP_AGENT_CODEX_SANDBOX", "danger-full-access")
             process_env = self._gpu_environment() if entry.get("gpu") and Path("/dev/dxg").exists() else None
             agent = AgentManager(tasks_root, root, cli_path=self.cli_path, workflow=workflow, codex_sandbox=sandbox, process_env=process_env)
             workflow.agent = agent
