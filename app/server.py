@@ -4,10 +4,13 @@ import json
 import mimetypes
 import os
 import shutil
+import subprocess
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from app import resources, usage
 from app.agent import AgentManager
 from app.file_browser import browse_root, list_directory, raw_headers, read_content, resolve_path
 from app.attachments import MAX_ATTACHMENT_BYTES, attachment_path, save_attachment
@@ -124,6 +127,16 @@ class Handler(BaseHTTPRequestHandler):
             except (KeyError, ValueError) as error:
                 self.send_json(400, {"error": str(error)})
             return
+        if path == "/api/usage":
+            self.send_json(200, {"codex": usage.read_codex_usage(), "claude": usage.read_claude_usage(), "now": time.time()})
+            return
+        if path == "/api/resources":
+            try:
+                entries = [PROJECT_ROOT, *(Path(item["path"]) for item in REGISTRY.entries())]
+                self.send_json(200, resources.read_resources(entries))
+            except (OSError, ValueError) as error:
+                self.send_json(400, {"error": str(error)})
+            return
         if path == "/api/repository-candidates":
             try:
                 self.send_json(200, REGISTRY.candidates())
@@ -236,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404)
                 return
         else:
-            filename = {"/": "index.html", "/styles.css": "styles.css", "/app.js": "app.js", "/markdown.mjs": "markdown.mjs", "/html-document.mjs": "html-document.mjs", "/files.mjs": "files.mjs", "/files.css": "files.css", "/home.mjs": "home.mjs", "/home.css": "home.css"}.get(path)
+            filename = {"/": "index.html", "/styles.css": "styles.css", "/app.js": "app.js", "/markdown.mjs": "markdown.mjs", "/usage.mjs": "usage.mjs", "/usage.css": "usage.css", "/html-document.mjs": "html-document.mjs", "/files.mjs": "files.mjs", "/files.css": "files.css", "/home.mjs": "home.mjs", "/home.css": "home.css"}.get(path)
             if filename is None:
                 self.send_error(404)
                 return
@@ -257,6 +270,14 @@ class Handler(BaseHTTPRequestHandler):
                 body = self.read_json()
                 self.send_json(201, REGISTRY.add(body["name"], body["path"], body.get("gpu", False)))
             except (KeyError, OSError, TypeError, ValueError) as error:
+                self.send_json(400, {"error": str(error)})
+            return
+        if path == "/api/usage/claude/refresh":
+            try:
+                if not AGENT.cli_paths["claude"]:
+                    raise ValueError("Claude Code CLI が見つかりません")
+                self.send_json(200, usage.refresh_claude_usage(AGENT.cli_paths["claude"]))
+            except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 self.send_json(400, {"error": str(error)})
             return
         if path.startswith("/api/") and not self.load_context():
@@ -429,6 +450,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     """Start the local GUI server and return when it is interrupted."""
     server = ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
+    usage.STORE = TASKS_ROOT / ".usage"
     AGENT.recover_interrupted_runs()
     LegacyWorkflowService(PROJECT_ROOT, TASKS_ROOT, PROJECTS_ROOT).recover_operations()
     WORKFLOW.migrate_projects()
