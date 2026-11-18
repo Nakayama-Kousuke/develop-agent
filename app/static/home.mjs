@@ -10,6 +10,7 @@ const ownerFilters = new Set(['agent', 'user', 'scheduled']);
 const sorts = [['updated', '更新日時'], ['created', '作成日時'], ['status', 'ステータス'], ['manual', '手動']];
 const taskOrderStorageKey = 'develop-agent.home.task-order';
 const collapsedStorageKey = 'develop-agent.home.collapsed';
+const reportsSeenStorageKey = 'develop-agent.home.reports-seen';
 const sideOpenStorageKey = 'develop-agent.home.side-open';
 const ownerList = [['agent', 'Agent 作業中'], ['user', 'ユーザー待ち'], ['scheduled', '夜間実行待ち'], ['done', '完了']];
 const attentionLimit = 6;
@@ -334,14 +335,57 @@ function memoSection(project) {
   return section;
 }
 
+function seenReports() {
+  /** Return the per-browser set of daily reports already opened, as "projectId/date" keys. */
+  return new Set(readJson(reportsSeenStorageKey, []));
+}
+
 async function openReport(project, date) {
-  /** Load project's daily report for date into the sandboxed viewer; return nothing. */
+  /** Load project's daily report for date into the sandboxed viewer and mark it as read; return nothing. */
   try {
     const report = await context.api(`/api/home/reports/${date}`, {}, project.id);
     $('#home-report-title').textContent = `${project.name} / ${date} の日報`;
     $('#home-report-frame').srcdoc = report.html;
     $('#home-report-dialog').showModal();
+    store(reportsSeenStorageKey, JSON.stringify([...seenReports().add(`${project.id}/${date}`)].slice(-200)));
+    renderReportNotice();
   } catch (error) { context.toast(error.message); }
+}
+
+function formatReportDate(date) {
+  /** Format a report's target day (YYYY-MM-DD) as "M/D（曜）分"; return text. */
+  const day = new Date(`${date}T00:00:00`);
+  return `${day.getMonth() + 1}/${day.getDate()}（${'日月火水木金土'[day.getDay()]}）分`;
+}
+
+function renderReportNotice() {
+  /** Render the announcement of each project's newest daily report at the top of the home view; return nothing. */
+  const box = $('#home-report-notice');
+  const latest = orderedProjects().filter((project) => project.reports.length).map((project) => ({ project, date: project.reports[0] })).sort((a, b) => b.date.localeCompare(a.date));
+  const seen = seenReports();
+  box.classList.toggle('empty', !latest.length);
+  if (!latest.length) {
+    box.replaceChildren(element('span', 'home-report-label', '日報'), element('span', 'home-report-none', 'まだありません。毎朝 6:00 に、前日に更新があったプロジェクトの日報を作成します。'));
+    return;
+  }
+  box.classList.toggle('unread', latest.some(({ project, date }) => !seen.has(`${project.id}/${date}`)));
+  const items = latest.map(({ project, date }) => {
+    const unread = !seen.has(`${project.id}/${date}`);
+    const item = element('span', `home-report-item${unread ? ' unread' : ''}`);
+    const open = element('button', 'home-report-open');
+    open.type = 'button';
+    open.title = `${project.name} の ${date} 分の日報を開く`;
+    if (unread) open.append(element('b', 'home-report-new', '新着'));
+    open.append(element('strong', '', project.name), document.createTextNode(` ${formatReportDate(date)} ›`));
+    open.addEventListener('click', () => openReport(project, date));
+    const list = element('button', 'home-report-list-link', `一覧（${project.reports.length}）`);
+    list.type = 'button';
+    list.title = `${project.name} の過去の日報を表示`;
+    list.addEventListener('click', () => { toggleStored(sideOpenStorageKey, project.id, true); toggleStored(collapsedStorageKey, project.id, false); renderHome(); document.querySelector(`.home-project[data-project-id="${CSS.escape(project.id)}"] .home-side-details`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+    item.append(open, list);
+    return item;
+  });
+  box.replaceChildren(element('span', 'home-report-label', '最新の日報'), ...items);
 }
 
 function recordSection(project) {
@@ -511,6 +555,7 @@ function projectSection(project) {
 function renderHome() {
   /** Render the toolbar and every project's board from loaded data; return nothing. */
   if (!data) return;
+  renderReportNotice();
   renderOverview();
   renderToolbar();
   const sections = orderedProjects().map(projectSection);
