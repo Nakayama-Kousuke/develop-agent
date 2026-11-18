@@ -159,3 +159,17 @@ button.home-chip { cursor:pointer }
   .home-side-grid { grid-template-columns:1fr }
 }
 .home-project.idle { padding-bottom:8px }
+
+/* Announcement of the newest daily reports at the top of the home view. */
+.home-report-notice { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:9px 14px; margin-bottom:12px; border:1px solid #2d372e; border-radius:10px; background:#141914cc; font-size:12px }
+.home-report-notice.unread { border-color:#4f7f90; background:#1b2c33 }
+.home-report-label { color:#8c9a8e; font-size:11px; font-weight:700; letter-spacing:.04em }
+.home-report-notice.unread .home-report-label { color:#a9cbd7 }
+.home-report-none { color:#7d8a7f; font-size:11px }
+.home-report-item { display:inline-flex; align-items:center; gap:8px }
+.home-report-open { display:inline-flex; align-items:center; gap:7px; border:1px solid #3e4d40; border-radius:999px; background:#1b221c; color:#d3ddd4; padding:4px 12px; font-size:12px; cursor:pointer }
+.home-report-open:hover { border-color:#6a8a70; background:#212a22 }
+.home-report-item.unread .home-report-open { border-color:#6bb8d0; background:#244351; color:#e4f4fa }
+.home-report-new { background:#6bb8d0; color:#0f232b; border-radius:999px; padding:0 7px; font-size:10px; line-height:16px }
+.home-report-list-link { border:0; background:none; color:#8c9a8e; font-size:11px; text-decoration:underline; padding:0; cursor:pointer }
+.home-report-list-link:hover { color:#d3ddd4 }
