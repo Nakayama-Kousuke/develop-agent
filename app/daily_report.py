@@ -88,7 +88,7 @@ def generate_html(project: HomeProject, prompt: str, day: date) -> str:
             command += ["--model", model] if model else []
             command += ["-"]
         else:
-            command = claude_command(cli, model, schema_path, [project.root, project.tasks_root, DOCUMENT_SKILL], project.agent.codex_sandbox)
+            command = claude_command(cli, model, schema_path, [project.root, project.tasks_root, DOCUMENT_SKILL], "workspace-write")
             command += ["--disallowedTools", "Edit", "Write", "NotebookEdit"]
         result = run_streamed(command, prompt, workdir, provider, lambda activity: None, None, project.agent.process_env)
         if provider == "codex":
