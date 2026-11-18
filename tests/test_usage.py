@@ -156,6 +156,29 @@ class ResourcesTest(unittest.TestCase):
 class UsageApiTest(unittest.TestCase):
     """Check the HTTP routes."""
 
+    def test_every_static_file_is_served_without_listing_it_and_nothing_else(self):
+        """Serve each HTML, CSS, and JavaScript file in the static folder, and refuse other files and paths outside it."""
+        http = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+
+        def status(path: str) -> int:
+            """Return the HTTP status of GET path on the test server."""
+            try:
+                with urlopen(f"http://127.0.0.1:{http.server_port}{path}") as response:
+                    return response.status
+            except HTTPError as error:
+                return error.code
+
+        try:
+            names = [path.name for path in server.STATIC_ROOT.iterdir() if path.suffix in server.STATIC_SUFFIXES]
+            self.assertIn("usage.mjs", names)
+            self.assertEqual({name: status("/" + name) for name in names}, {name: 200 for name in names})
+            self.assertEqual([status("/README.md"), status("/../server.py"), status("/%2e%2e/server.py"), status("/missing.js")], [404, 404, 404, 404])
+        finally:
+            http.shutdown()
+            http.server_close()
+
     def test_usage_and_resource_routes(self):
         """Serve usage and resources as JSON and report a missing Claude CLI as an error."""
         with tempfile.TemporaryDirectory() as temporary:

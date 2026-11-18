@@ -29,6 +29,7 @@ from app.workflow import WorkflowService as LegacyWorkflowService
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
+STATIC_SUFFIXES = {".html", ".css", ".js", ".mjs"}
 KATEX_ROOT = Path(__file__).resolve().parent / "cli" / "node_modules" / "katex" / "dist"
 TASKS_ROOT = PROJECT_ROOT / "tasks"
 PROJECTS_ROOT = PROJECT_ROOT / "projects"
@@ -249,7 +250,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404)
                 return
         else:
-            filename = {"/": "index.html", "/styles.css": "styles.css", "/app.js": "app.js", "/markdown.mjs": "markdown.mjs", "/usage.mjs": "usage.mjs", "/usage.css": "usage.css", "/html-document.mjs": "html-document.mjs", "/files.mjs": "files.mjs", "/files.css": "files.css", "/home.mjs": "home.mjs", "/home.css": "home.css"}.get(path)
+            filename = "index.html" if path == "/" else path.removeprefix("/")
+            if "/" in filename or Path(filename).suffix not in STATIC_SUFFIXES or not (STATIC_ROOT / filename).is_file():
+                filename = None
             if filename is None:
                 self.send_error(404)
                 return

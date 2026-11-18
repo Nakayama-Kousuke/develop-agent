@@ -6,7 +6,7 @@
 
 | 場所 | 役割 |
 | --- | --- |
-| `app/server.py` | ローカル HTTP API と静的ファイルの配信 |
+| `app/server.py` | ローカル HTTP API と静的ファイルの配信（`app/static/` 直下の `.html`・`.css`・`.js`・`.mjs` を、一覧への追記なしで配信します） |
 | `app/repositories.py` | 端末固有のリポジトリ登録と、選択先ごとのタスクサービス |
 | `app/record_index.py` | タスクと旧プロジェクトを日時・名称から探すリンク |
 | `app/static/` | タスク一覧、計画、チャット、レポートの画面 |
@@ -78,7 +78,7 @@ HTML の文書は `app/static/html-document.mjs` が表示します。`<script>`
 
 `app/usage.py` が使用量を扱います。Codex は `~/.codex/sessions/*/*/*/rollout-*.jsonl` の新しい順に最大 8 ファイルを見て、末尾 400 KB にある最後の `token_count` イベントの `rate_limits`（`primary` が 300 分＝5 時間、`secondary` が 10080 分＝週、`plan_type`）を使います。Claude はローカルに記録が残らないため、`claude` の `stream-json` 出力にある `rate_limit_event`（`unifiedWindows` の `five_hour` と `seven_day` の `utilization`、1 以下は割合として百分率に直す）を、実行のたびに `agent_stream.run_streamed` が `tasks/.usage/claude-usage.json` に保存します。イベントに無い枠は、前回の値を残して統合します。更新ボタンは `claude --print --model haiku` を一時フォルダで 1 回呼び、同じ保存処理を使います（30 秒以内は呼びません）。リセット時刻を過ぎた枠は `expired` として返し、画面は「リセット済」と薄く出します。`tasks/.usage/` は `task.json` を持たないため、タスク一覧は無視します。
 
-`app/resources.py` は、CPU を `/proc/stat` の前回との差分、GPU を `nvidia-smi`（無ければ空）、ストレージをプロジェクトと登録リポジトリの各ファイルシステムの `statvfs`（`df` と同じ計算）から求めます。画面は `app/static/usage.mjs` が、使用量を 30 秒、リソースを 5 秒ごとに取得して上部バーに描きます（ページが非表示の間はリソースを取得しません）。Agent の実行が終わると `agent-run-finished` イベントで使用量も再取得します。
+`app/resources.py` は、CPU を `/proc/stat` の前回との差分、GPU を `nvidia-smi`（無ければ空）、ストレージをプロジェクトと登録リポジトリの各ファイルシステムの `statvfs`（`df` と同じ計算）から求めます。画面は `app/static/usage.mjs`（`app.js` は動的に読み込み、無くても画面は動きます）が、使用量を 30 秒、リソースを 5 秒ごとに取得して上部バーに描きます（ページが非表示の間はリソースを取得しません）。Agent の実行が終わると `agent-run-finished` イベントで使用量も再取得します。
 
 ## ホームと定時実行
 
