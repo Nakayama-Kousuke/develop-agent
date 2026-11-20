@@ -1,5 +1,8 @@
 "use strict";
 
+import { slugify } from './file-links.mjs';
+
+let activeOptions = null;
 let repositoryId = 'develop-agent';
 
 export function setEvidenceRepository(id) {
@@ -32,9 +35,12 @@ function appendInline(parent, value, taskId) {
   for (const match of value.matchAll(pattern)) {
     parent.append(document.createTextNode(value.slice(position, match.index)));
     if (match[2]) {
-      const href = safeHref(match[3], taskId);
+      const isImage = Boolean(match[1]);
+      const safe = safeHref(match[3], taskId);
+      const custom = safe || !activeOptions ? null : isImage ? activeOptions.image?.(match[3]) : activeOptions.link?.(match[3]);
+      const href = safe || (isImage ? custom : custom?.href);
       if (!href) parent.append(document.createTextNode(match[0]));
-      else if (match[1] && /\.(png|jpe?g|webp|gif)$/i.test(match[3])) {
+      else if (isImage && /\.(png|jpe?g|webp|gif|svg)$/i.test(match[3].split(/[?#]/)[0])) {
         const image = document.createElement('img');
         image.src = href;
         image.alt = match[2];
@@ -47,8 +53,8 @@ function appendInline(parent, value, taskId) {
       } else {
         const link = document.createElement('a');
         link.href = href;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
+        if (custom?.onClick) link.addEventListener('click', (event) => { event.preventDefault(); custom.onClick(); });
+        else { link.target = '_blank'; link.rel = 'noopener noreferrer'; }
         link.textContent = match[2];
         parent.append(link);
       }
@@ -73,8 +79,15 @@ function tableCells(line) {
   return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
 }
 
-export function renderMarkdown(markdown, taskId = null) {
-  /** Convert Markdown input into safe DOM nodes and return the rendered container. */
+export function renderMarkdown(markdown, taskId = null, options = null) {
+  /** Convert Markdown input into safe DOM nodes and return the rendered container; options.link(destination) returns {href, onClick} and options.image(destination) returns a URL for destinations outside the usual safe set, and options.headingIds adds GitHub-style anchor ids to headings. */
+  activeOptions = options;
+  try { return renderDocument(markdown, taskId); } finally { activeOptions = null; }
+}
+
+function renderDocument(markdown, taskId) {
+  /** Convert Markdown input into safe DOM nodes using the active options and return the rendered container. */
+  const slugCounts = new Map();
   const container = document.createElement('div');
   container.className = 'rendered-markdown';
   const lines = markdown.replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/);
@@ -139,6 +152,12 @@ export function renderMarkdown(markdown, taskId = null) {
     if (heading) {
       const element = document.createElement(`h${heading[1].length}`);
       appendInline(element, heading[2], taskId);
+      if (activeOptions?.headingIds) {
+        const slug = slugify(element.textContent);
+        const count = slugCounts.get(slug) || 0;
+        slugCounts.set(slug, count + 1);
+        element.id = count ? `${slug}-${count}` : slug;
+      }
       parent.append(element);
       list = null;
       paragraph = null;

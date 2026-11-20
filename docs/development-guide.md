@@ -70,7 +70,7 @@ HTML の文書は `app/static/html-document.mjs` が表示します。`<script>`
 
 `task` を指定するとタスクのブランチの worktree（無ければリポジトリ本体）を、指定しないとリポジトリ本体を参照します。閲覧のために worktree は作りません。`..`・絶対パス・`.git` を含むパスと、シンボリックリンクで解決後にルート外や `.git` へ出るパスは拒否し、一覧にも出しません。`raw` は HTML を `text/plain` で返し、`X-Content-Type-Options: nosniff` と `Content-Security-Policy: sandbox` を付けて同一オリジンでスクリプトが動かないようにします。
 
-画面側は `app/static/files.mjs` の `openFileBrowser({ repository, taskId, path })` で開きます（`window.openFileBrowser` からも呼べます）。`taskId` を省くとリポジトリ本体、`path` を渡すとそのファイルまでツリーを展開して表示します。ツリーはディレクトリを開いたときに読み込みます。テキストは行番号付き、Markdown は `markdown.mjs`、HTML はスクリプト無効の `sandbox` iframe（`srcdoc`）でプレビューします。HTML プレビューは相対パスの画像などを読み込みません。スタイルは `app/static/files.css` にあり、モジュール読み込み時に追加されます。
+画面側は `app/static/files.mjs` の `openFileBrowser({ repository, taskId, path })` で開きます（`window.openFileBrowser` からも呼べます）。`taskId` を省くとリポジトリ本体、`path` を渡すとそのファイルまでツリーを展開して表示します。ツリーはディレクトリを開いたときに読み込みます。テキストは行番号付き、Markdown は `markdown.mjs`（`renderMarkdown(text, null, options)`。`options.link`・`options.image` が、`http(s)` と `evidence/` 以外の宛先を解決し、`options.headingIds` が見出しに GitHub 式の `id` を付けます）、HTML はスクリプト無効の `sandbox` iframe（`srcdoc`）でプレビューします。HTML プレビューは相対パスの画像などを読み込みません。Markdown のプレビューでは、`app/static/file-links.mjs` の `resolveRelative` が、ファイルのあるフォルダを基準に宛先を解決します（`..` で参照元のルートを越える宛先、`http(s)` や `mailto:` などのスキーム付き、`//` 始まりは解決せず、文字のまま出します）。相対リンクは `files.mjs` の `openTarget` でそのファイル（末尾が `/` ならフォルダ）をツリーに展開して開き、`#見出し` へスクロールします。相対画像は `/api/files/raw` から表示します。ソース・プレビューの選択は `localStorage` の `develop-agent.files.mode` に保存し、次に開くファイルにも引き継ぎます。スタイルは `app/static/files.css` にあり、モジュール読み込み時に追加されます。
 
 ## 使用量とリソース
 
