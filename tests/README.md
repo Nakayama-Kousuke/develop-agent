@@ -26,4 +26,4 @@
 
 `test_file_browser.py` はファイル参照のパス検査（`..`、シンボリックリンク、`.git` 除外）、一覧の並び、テキストの切り詰めとバイナリ判定、タスク worktree を含む API と安全な配信ヘッダーを確認します。
 
-Markdown の表示と安全なリンク処理は `node tests/test_markdown.mjs`、HTML の計画・レポートの表示用変換（資料 URL、スクリプト除去、見出しからの要点抽出）は `node tests/test_html_document.mjs` で確認します。
+Markdown の表示と安全なリンク処理、ファイルブラウザでの相対リンク・画像・見出しの解決は `node tests/test_markdown.mjs`、HTML の計画・レポートの表示用変換（資料 URL、スクリプト除去、見出しからの要点抽出）は `node tests/test_html_document.mjs` で確認します。

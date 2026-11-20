@@ -1,6 +1,20 @@
+import { resolveRelative } from './file-links.mjs';
 import { renderMarkdown } from './markdown.mjs';
 
-const view = { repository: 'develop-agent', taskId: null, selected: null, request: 0, mode: 'source', file: null };
+const modeStorageKey = 'develop-agent.files.mode';
+const view = { repository: 'develop-agent', taskId: null, selected: null, request: 0, mode: 'source', file: null, pendingHash: '' };
+
+function preferredMode() {
+  /** Return the saved source/preview choice for Markdown and HTML files, defaulting to source. */
+  try { return window.localStorage.getItem(modeStorageKey) === 'preview' ? 'preview' : 'source'; } catch { return 'source'; }
+}
+
+function chooseMode(mode) {
+  /** Remember mode as the choice for later files and apply it to the open file; return nothing. */
+  view.mode = mode;
+  try { window.localStorage.setItem(modeStorageKey, mode); } catch { /* Storage may be unavailable; the choice then lasts only for this file. */ }
+  renderFileBody();
+}
 let dialog = null;
 
 function element(tag, className = '', text = '') {
@@ -215,6 +229,39 @@ function htmlPreview(text) {
   return frame;
 }
 
+function scrollToHeading(hash) {
+  /** Scroll the previewed Markdown to the heading whose anchor is hash; return nothing when it is empty or absent. */
+  if (!hash) return;
+  const heading = [...dialog.querySelectorAll('.file-pane-content [id]')].find((item) => item.id === hash);
+  heading?.scrollIntoView({ block: 'start' });
+}
+
+async function openTarget(resolved) {
+  /** Open a file or folder reached by a Markdown link in the browser and scroll to its heading; return nothing. */
+  view.pendingHash = resolved.hash;
+  await revealPath(resolved.path);
+  if (resolved.directory) await showDirectory(resolved.path);
+  else await showFile(resolved.path);
+}
+
+function markdownOptions(filePath) {
+  /** Build the Markdown link and image resolvers for the file at filePath, so relative destinations open project files; return the options. */
+  const baseDir = filePath.includes('/') ? filePath.slice(0, filePath.lastIndexOf('/')) : '';
+  return {
+    headingIds: true,
+    link(destination) {
+      const resolved = resolveRelative(baseDir, destination);
+      if (!resolved) return null;
+      if (resolved.path === null) return { href: `#${encodeURIComponent(resolved.hash)}`, onClick: () => scrollToHeading(resolved.hash) };
+      return { href: '#', onClick: () => openTarget(resolved) };
+    },
+    image(destination) {
+      const resolved = resolveRelative(baseDir, destination);
+      return resolved?.path ? fileUrl('/raw', resolved.path) : null;
+    },
+  };
+}
+
 function renderFileBody() {
   /** Render the loaded file in the current source/preview mode; return nothing. */
   const file = view.file;
@@ -224,7 +271,7 @@ function renderFileBody() {
   const previewable = file.kind === 'text' && !file.truncated && (['md', 'markdown'].includes(extension) || ['html', 'htm'].includes(extension));
   actions.replaceChildren();
   if (previewable) {
-    actions.append(actionButton('ソース', () => { view.mode = 'source'; renderFileBody(); }, view.mode === 'source'), actionButton('プレビュー', () => { view.mode = 'preview'; renderFileBody(); }, view.mode === 'preview'));
+    actions.append(actionButton('ソース', () => chooseMode('source'), view.mode === 'source'), actionButton('プレビュー', () => chooseMode('preview'), view.mode === 'preview'));
   }
   actions.append(copyButton(file.path), downloadLink(file.path));
   if (file.kind === 'image') {
@@ -238,7 +285,9 @@ function renderFileBody() {
   } else if (file.kind === 'binary') {
     content.replaceChildren(element('p', 'file-pane-note', 'このファイルはテキストとして表示できません。ダウンロードして確認してください。'));
   } else if (previewable && view.mode === 'preview') {
-    content.replaceChildren(['html', 'htm'].includes(extension) ? htmlPreview(file.text) : renderMarkdown(file.text));
+    content.replaceChildren(['html', 'htm'].includes(extension) ? htmlPreview(file.text) : renderMarkdown(file.text, null, markdownOptions(file.path)));
+    scrollToHeading(view.pendingHash);
+    view.pendingHash = '';
   } else {
     const nodes = [numberedText(file.text)];
     if (file.truncated) nodes.unshift(element('p', 'file-pane-warning', `ファイルが大きいため先頭 ${formatSize(new TextEncoder().encode(file.text).length)} のみ表示しています。全体はダウンロードしてください。`));
@@ -260,7 +309,7 @@ async function showFile(path) {
     const file = await fetchJson('/content', path);
     if (request !== view.request) return;
     view.file = file;
-    view.mode = 'source';
+    view.mode = preferredMode();
     meta.textContent = `${formatSize(file.size)} ・ 更新 ${formatTime(file.modified)} ・ ${file.mime}`;
     renderFileBody();
   } catch (error) {
@@ -282,7 +331,7 @@ async function revealPath(path) {
 export async function openFileBrowser({ repository = 'develop-agent', taskId = null, path = '' } = {}) {
   /** Open the read-only browser for a repository or task worktree, optionally at path; return nothing. */
   ensureDialog();
-  Object.assign(view, { repository, taskId, selected: null, file: null, mode: 'source' });
+  Object.assign(view, { repository, taskId, selected: null, file: null, mode: preferredMode(), pendingHash: '' });
   const tree = dialog.querySelector('.file-tree');
   const rootLabel = dialog.querySelector('.file-browser-root');
   const list = element('ul', 'file-tree-children');
