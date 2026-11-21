@@ -589,8 +589,6 @@ class AgentManager:
                     if not changed and response["outcome"] == "inconclusive" and response["needs_followup"]:
                         raise PlanChangeNeeded(response["message"].strip() or "計画の変更が必要です")
                     raise ValueError("Implementation needs a validation report")
-                if not changed and response["outcome"] == "inconclusive" and response["needs_followup"]:
-                    raise RuntimeError(f"コードの変更が無く、結論も保留のため失敗として扱いました。Agentの報告: {response['message'].strip() or 'なし'}")
                 task = append_report(self.tasks_root, task_id, response["outcome"], changed, response["evidence_files"], run["provider"], run["model"], response["needs_followup"], commit_message=response.get("commit_message", ""))
                 report_number = task["reports"][-1]["number"]
                 changes = f"変更ファイル: {', '.join(changed)}" if changed else "コードの変更はありません（測定・検証のみ）。"

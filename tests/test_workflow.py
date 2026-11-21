@@ -396,7 +396,7 @@ class WorkflowTest(unittest.TestCase):
             self.assertEqual(read_task(tasks, task["id"])["implementation"]["state"], "not_started")
 
     def test_measurement_only_implementation_succeeds_without_code_change(self):
-        """Accept a report-only run without code changes, but fail an inconclusive one."""
+        """Save the report of a run without code changes, whether its conclusion is clear or inconclusive."""
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
             self._init_project(project)
@@ -422,9 +422,12 @@ class WorkflowTest(unittest.TestCase):
             partial = create_task(tasks, "保留の測定")
             update_task(tasks, partial["id"], {"plan": plan + "保留にする"})
             set_readiness(tasks, partial["id"], True, plan + "保留にする", "実装可能")
-            self._await_run(manager, manager.start_implementation(partial["id"])["id"], "failed")
-            self.assertEqual(read_task(tasks, partial["id"])["reports"], [])
-            self.assertIn("コードの変更が無く", read_chat(tasks, partial["id"], "result")[-1]["content"])
+            self._await_run(manager, manager.start_implementation(partial["id"])["id"])
+            partial = read_task(tasks, partial["id"])
+            self.assertEqual([(report["outcome"], report["changed_files"]) for report in partial["reports"]], [("inconclusive", [])])
+            self.assertEqual((partial["implementation"]["state"], partial["implementation"]["needs_followup"]), ("succeeded", True))
+            self.assertIn("測定結果", partial["result"])
+            self.assertIn("コードの変更はありません", read_chat(tasks, partial["id"], "result")[-1]["content"])
             task = create_task(tasks, "測定のみ")
             update_task(tasks, task["id"], {"plan": plan})
             set_readiness(tasks, task["id"], True, plan, "実装可能")
