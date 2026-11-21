@@ -11,6 +11,7 @@ const sorts = [['updated', '更新日時'], ['created', '作成日時'], ['statu
 const taskOrderStorageKey = 'develop-agent.home.task-order';
 const collapsedStorageKey = 'develop-agent.home.collapsed';
 const reportsSeenStorageKey = 'develop-agent.home.reports-seen';
+const reportChipLimit = 5;
 const sideOpenStorageKey = 'develop-agent.home.side-open';
 const ownerList = [['agent', 'Agent 作業中'], ['user', 'ユーザー待ち'], ['scheduled', '夜間実行待ち'], ['done', '完了']];
 const attentionLimit = 6;
@@ -336,18 +337,28 @@ function memoSection(project) {
 }
 
 function seenReports() {
-  /** Return the per-browser set of daily reports already opened, as "projectId/date" keys. */
+  /** Return the per-browser set of daily reports already opened (see reportKey for the key format). */
   return new Set(readJson(reportsSeenStorageKey, []));
 }
 
-async function openReport(project, date) {
-  /** Load project's daily report for date into the sandboxed viewer and mark it as read; return nothing. */
+function reportEntries(project) {
+  /** Return project's daily reports as {date, task_id, title, summary}, newest day first; date strings from an older server become whole-project entries. */
+  return project.reports.map((item) => (typeof item === 'string' ? { date: item, task_id: null, title: 'プロジェクト全体', summary: '' } : item));
+}
+
+function reportKey(project, entry) {
+  /** Return the "already opened" key of a report; whole-project reports keep their older key format. */
+  return entry.task_id ? `${project.id}/${entry.date}/${entry.task_id}` : `${project.id}/${entry.date}`;
+}
+
+async function openReport(project, entry) {
+  /** Load one daily report (a task's, or an older whole-project one) into the sandboxed viewer and mark it as read; return nothing. */
   try {
-    const report = await context.api(`/api/home/reports/${date}`, {}, project.id);
-    $('#home-report-title').textContent = `${project.name} / ${date} の日報`;
+    const report = await context.api(entry.task_id ? `/api/home/reports/${entry.date}/${entry.task_id}` : `/api/home/reports/${entry.date}`, {}, project.id);
+    $('#home-report-title').textContent = `${project.name} / ${entry.task_id ? `${entry.title} / ` : ''}${entry.date} の日報`;
     $('#home-report-frame').srcdoc = report.html;
     $('#home-report-dialog').showModal();
-    store(reportsSeenStorageKey, JSON.stringify([...seenReports().add(`${project.id}/${date}`)].slice(-200)));
+    store(reportsSeenStorageKey, JSON.stringify([...seenReports().add(reportKey(project, entry))].slice(-300)));
     renderReportNotice();
   } catch (error) { context.toast(error.message); }
 }
@@ -358,47 +369,69 @@ function formatReportDate(date) {
   return `${day.getMonth() + 1}/${day.getDate()}（${'日月火水木金土'[day.getDay()]}）分`;
 }
 
+function showReportList(project) {
+  /** Open the project's memo and report panel and scroll to it; return nothing. */
+  toggleStored(sideOpenStorageKey, project.id, true);
+  toggleStored(collapsedStorageKey, project.id, false);
+  renderHome();
+  document.querySelector(`.home-project[data-project-id="${CSS.escape(project.id)}"] .home-side-details`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function reportChip(project, entry, seen) {
+  /** Build the button that opens one report, marked "新着" until it has been opened; return it. */
+  const unread = !seen.has(reportKey(project, entry));
+  const open = element('button', `home-report-open${unread ? ' unread' : ''}`);
+  open.type = 'button';
+  open.title = `${entry.title}（${formatReportDate(entry.date)}）${entry.summary ? `\n${entry.summary}` : ''}`;
+  if (unread) open.append(element('b', 'home-report-new', '新着'));
+  open.append(document.createTextNode(`${entry.title} ›`));
+  open.addEventListener('click', () => openReport(project, entry));
+  return open;
+}
+
 function renderReportNotice() {
-  /** Render the announcement of each project's newest daily report at the top of the home view; return nothing. */
+  /** Render, at the top of the home view, each project's newest day of daily reports as one chip per task; return nothing. */
   const box = $('#home-report-notice');
-  const latest = orderedProjects().filter((project) => project.reports.length).map((project) => ({ project, date: project.reports[0] })).sort((a, b) => b.date.localeCompare(a.date));
   const seen = seenReports();
-  box.classList.toggle('empty', !latest.length);
-  if (!latest.length) {
-    box.replaceChildren(element('span', 'home-report-label', '日報'), element('span', 'home-report-none', 'まだありません。毎朝 6:00 に、前日に更新があったプロジェクトの日報を作成します。'));
+  const groups = orderedProjects().map((project) => ({ project, entries: reportEntries(project) })).filter((group) => group.entries.length)
+    .map((group) => ({ ...group, date: group.entries[0].date, latest: group.entries.filter((entry) => entry.date === group.entries[0].date) }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  box.classList.toggle('empty', !groups.length);
+  if (!groups.length) {
+    box.replaceChildren(element('span', 'home-report-label', '日報'), element('span', 'home-report-none', 'まだありません。毎朝 6:00 に、前日に更新があったタスクごとの日報を作成します。'));
     return;
   }
-  box.classList.toggle('unread', latest.some(({ project, date }) => !seen.has(`${project.id}/${date}`)));
-  const items = latest.map(({ project, date }) => {
-    const unread = !seen.has(`${project.id}/${date}`);
-    const item = element('span', `home-report-item${unread ? ' unread' : ''}`);
-    const open = element('button', 'home-report-open');
-    open.type = 'button';
-    open.title = `${project.name} の ${date} 分の日報を開く`;
-    if (unread) open.append(element('b', 'home-report-new', '新着'));
-    open.append(element('strong', '', project.name), document.createTextNode(` ${formatReportDate(date)} ›`));
-    open.addEventListener('click', () => openReport(project, date));
-    const list = element('button', 'home-report-list-link', `一覧（${project.reports.length}）`);
+  box.classList.toggle('unread', groups.some(({ project, latest }) => latest.some((entry) => !seen.has(reportKey(project, entry)))));
+  const nodes = groups.map(({ project, entries, date, latest }) => {
+    const group = element('span', 'home-report-group');
+    const label = element('span', 'home-report-group-label');
+    label.append(element('strong', '', project.name), document.createTextNode(` ${formatReportDate(date)}`));
+    group.append(label, ...latest.slice(0, reportChipLimit).map((entry) => reportChip(project, entry, seen)));
+    if (latest.length > reportChipLimit) group.append(element('span', 'home-report-more', `ほか ${latest.length - reportChipLimit} 件`));
+    const list = element('button', 'home-report-list-link', `一覧（${entries.length}）`);
     list.type = 'button';
     list.title = `${project.name} の過去の日報を表示`;
-    list.addEventListener('click', () => { toggleStored(sideOpenStorageKey, project.id, true); toggleStored(collapsedStorageKey, project.id, false); renderHome(); document.querySelector(`.home-project[data-project-id="${CSS.escape(project.id)}"] .home-side-details`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
-    item.append(open, list);
-    return item;
+    list.addEventListener('click', () => showReportList(project));
+    group.append(list);
+    return group;
   });
-  box.replaceChildren(element('span', 'home-report-label', '最新の日報'), ...items);
+  box.replaceChildren(element('span', 'home-report-label', '最新の日報'), ...nodes);
 }
 
 function recordSection(project) {
   /** Build project's daily report list and night run records; return them. */
   const section = element('section', 'home-panel');
   section.append(element('h3', '', '日報'));
-  if (!project.reports.length) section.append(element('p', 'home-empty', '日報はまだありません。毎朝 6:00 に前日の更新があれば作成します。'));
-  const reports = element('div', 'home-report-list');
-  for (const date of project.reports.slice(0, 14)) {
-    const button = element('button', 'subtle-button', date);
-    button.type = 'button';
-    button.addEventListener('click', () => openReport(project, date));
-    reports.append(button);
+  const entries = reportEntries(project);
+  if (!entries.length) section.append(element('p', 'home-empty', '日報はまだありません。毎朝 6:00 に、前日に更新があったタスクごとの日報を作成します。'));
+  const reports = element('div', 'home-report-days');
+  const seen = seenReports();
+  const days = new Map();
+  for (const entry of entries) days.set(entry.date, [...(days.get(entry.date) || []), entry]);
+  for (const [date, dayEntries] of [...days].slice(0, 10)) {
+    const row = element('div', 'home-report-day');
+    row.append(element('span', 'home-report-day-label', formatReportDate(date)), ...dayEntries.map((entry) => reportChip(project, entry, seen)));
+    reports.append(row);
   }
   section.append(reports, element('h3', '', '夜間の自動実行'));
   if (!project.nightly.length) section.append(element('p', 'home-empty', '記録はありません。承認済みの計画や許可済みのメモがあれば 0:00 に実行します。'));

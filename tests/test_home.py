@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 from app import server
 from app.agent import AgentManager
 from app.daily_report import changed_on, report_day, run_daily_report
+from app.home import report_entries, read_report
 from app.home import HomeProject, project_home, save_agent_settings
 from app.memos import create_memo, delete_memo, list_memos, update_memo
 from app.nightly import approved_targets, memo_targets, run_nightly
@@ -263,8 +264,8 @@ class DailyReportTest(unittest.TestCase):
         tasks = [{"updated_at": jst(2026, 11, 13, 0).isoformat()}, {"updated_at": jst(2026, 11, 13, 23, 59).isoformat()}, {"updated_at": jst(2026, 11, 14).isoformat()}, {"updated_at": "2026-11-12T14:59:00+00:00"}]
         self.assertEqual(changed_on(tasks, report_day(slot)), tasks[:2])
 
-    def test_report_is_written_only_for_changed_projects(self):
-        """Skip a quiet project and save Agent HTML without scripts for an active one."""
+    def test_one_independent_report_is_written_per_updated_task(self):
+        """Write a separate script-free report for each updated task, keep going past a failing task, and include tasks run by the night automation."""
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             root = base / "tasks"
@@ -273,35 +274,80 @@ class DailyReportTest(unittest.TestCase):
             cli = base / "fake-codex"
             cli.write_text(
                 "#!/usr/bin/env python3\n"
-                "import json, sys\n"
+                "import json, re, sys\n"
                 "args = sys.argv[1:]\n"
-                f"open({str(log)!r}, 'a').write(json.dumps(args) + '\\n')\n"
                 "prompt = sys.stdin.read()\n"
+                f"open({str(log)!r}, 'a').write(json.dumps({{'args': args, 'prompt': prompt}}, ensure_ascii=False) + '\\n')\n"
+                "title = re.search(r'タスク「(.+?)」の日報', prompt).group(1)\n"
+                "if '失敗' in title:\n"
+                "    sys.exit(1)\n"
                 "out = args[args.index('--output-last-message') + 1]\n"
-                "html = '<!doctype html><h1>日報</h1><script>alert(1)</script><svg></svg>'\n"
-                "json.dump({'summary': '要約', 'html': html + ('対象あり' if '日報テスト' in prompt else '')}, open(out, 'w'))\n",
+                "html = '<!doctype html><h1>日報</h1><script>alert(1)</script><svg></svg>対象:' + title\n"
+                "json.dump({'summary': title + 'の要約', 'html': html}, open(out, 'w'))\n",
                 encoding="utf-8",
             )
             cli.chmod(0o755)
             project = HomeProject("sample", "Sample", base, root, None, AgentManager(root, base, cli_path=str(cli)))
             today = datetime.now(JAPAN_TIME).date()
             quiet_slot = datetime.combine(today + timedelta(days=3), time(6), JAPAN_TIME)
-            self.assertIsNone(run_daily_report(project, quiet_slot))
+            self.assertEqual(run_daily_report(project, quiet_slot), [])
             self.assertFalse(log.exists())
-            create_task(root, "日報テスト")
+            first = create_task(root, "日報テストA")
+            second = create_task(root, "日報テストB")
+            broken = create_task(root, "失敗する日報")
             slot = datetime.combine(today + timedelta(days=1), time(6), JAPAN_TIME)
-            path = run_daily_report(project, slot)
-            html = path.read_text(encoding="utf-8")
-            self.assertEqual(path.name, f"{today:%Y-%m-%d}.html")
-            self.assertIn("対象あり", html)
+            with self.assertRaisesRegex(RuntimeError, r"1 件のタスクの日報を作れませんでした（作成済み 2 件）: 失敗する日報"):
+                run_daily_report(project, slot)
+            folder = root / ".home" / "daily-reports" / f"{today:%Y-%m-%d}"
+            self.assertEqual(sorted(path.name for path in folder.glob("*.html")), sorted(f"{task['id']}.html" for task in (first, second)))
+            html = (folder / f"{first['id']}.html").read_text(encoding="utf-8")
+            self.assertIn("対象:日報テストA", html)
+            self.assertNotIn("日報テストB", html)
             self.assertNotIn("<script", html)
-            args = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
-            self.assertEqual(args[args.index("--sandbox") + 1], "read-only")
-            self.assertEqual(args[args.index("--model") + 1], "gpt-6-sol")
-            night = root / ".home" / "nightly" / f"{today + timedelta(days=4):%Y-%m-%d}.json"
+            self.assertEqual(json.loads((folder / f"{second['id']}.json").read_text(encoding="utf-8"))["title"], "日報テストB")
+            calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(calls), 3)
+            self.assertIn("日報テストA", calls[0]["prompt"])
+            self.assertNotIn("日報テストB", calls[0]["prompt"])
+            self.assertIn("このタスクだけを扱い", calls[0]["prompt"])
+            self.assertEqual(calls[0]["args"][calls[0]["args"].index("--sandbox") + 1], "read-only")
+            self.assertEqual(calls[0]["args"][calls[0]["args"].index("--model") + 1], "gpt-6-sol")
+            self.assertEqual(report_entries(root)[0]["date"], f"{today:%Y-%m-%d}")
+            self.assertEqual(sorted(entry["title"] for entry in report_entries(root)), ["日報テストA", "日報テストB"])
+            night_slot = datetime.combine(today + timedelta(days=4), time(6), JAPAN_TIME)
+            night = root / ".home" / "nightly" / f"{night_slot:%Y-%m-%d}.json"
             night.parent.mkdir(parents=True, exist_ok=True)
+            night.write_text(json.dumps({"date": night.stem, "entries": [{"kind": "approved_task", "task_id": first["id"], "title": "日報テストA", "run": "implement", "state": "succeeded", "message": "夜間に実装"}]}), encoding="utf-8")
+            paths = run_daily_report(project, night_slot)
+            self.assertEqual([path.name for path in paths], [f"{first['id']}.html"])
+            self.assertEqual(paths[0].parent.name, f"{today + timedelta(days=3):%Y-%m-%d}")
+            self.assertIn("夜間に実装", json.loads(log.read_text(encoding="utf-8").splitlines()[-1])["prompt"])
             night.write_text(json.dumps({"date": night.stem, "entries": []}), encoding="utf-8")
-            self.assertIsNotNone(run_daily_report(project, datetime.combine(today + timedelta(days=4), time(6), JAPAN_TIME)))
+            self.assertEqual(run_daily_report(project, datetime.combine(today + timedelta(days=5), time(6), JAPAN_TIME)), [])
+
+    def test_report_entries_list_task_reports_and_older_project_reports(self):
+        """List per-task reports with their titles, newest day first, and keep older whole-project reports readable."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            reports = root / ".home" / "daily-reports"
+            (reports / "2026-11-13").mkdir(parents=True)
+            (reports / "2026-11-13" / "abcdef012345.html").write_text("<h1>A</h1>", encoding="utf-8")
+            (reports / "2026-11-13" / "abcdef012345.json").write_text(json.dumps({"title": "タスクA", "summary": "要約A"}), encoding="utf-8")
+            (reports / "2026-11-13" / "fedcba543210.html").write_text("<h1>B</h1>", encoding="utf-8")
+            (reports / "2026-11-13" / "notes.html").write_text("無視", encoding="utf-8")
+            (reports / "2026-11-12.html").write_text("<h1>全体</h1>", encoding="utf-8")
+            (reports / "invalid.html").write_text("無視", encoding="utf-8")
+            self.assertEqual(report_entries(root), [
+                {"date": "2026-11-13", "task_id": "abcdef012345", "title": "タスクA", "summary": "要約A"},
+                {"date": "2026-11-13", "task_id": "fedcba543210", "title": "fedcba543210", "summary": ""},
+                {"date": "2026-11-12", "task_id": None, "title": "プロジェクト全体", "summary": ""},
+            ])
+            self.assertEqual(len(report_entries(root, limit=2)), 2)
+            self.assertEqual(read_report(root, "2026-11-13", "abcdef012345"), "<h1>A</h1>")
+            self.assertEqual(read_report(root, "2026-11-12"), "<h1>全体</h1>")
+            for date, task_id in (("2026-11-13", "../../secret"), ("..", None), ("2026-11-13", "notes")):
+                with self.assertRaises(ValueError):
+                    read_report(root, date, task_id)
 
 
 class MemoTest(unittest.TestCase):
@@ -370,8 +416,18 @@ class HomeApiTest(unittest.TestCase):
                 reports = tasks_root / ".home" / "daily-reports"
                 reports.mkdir(parents=True)
                 (reports / "2026-11-13.html").write_text("<h1>日報</h1>", encoding="utf-8")
-                self.assertEqual(call("GET", "/api/home")["projects"][0]["reports"], ["2026-11-13"])
+                (reports / "2026-11-14").mkdir()
+                (reports / "2026-11-14" / "abcdef012345.html").write_text("<h1>タスク日報</h1>", encoding="utf-8")
+                (reports / "2026-11-14" / "abcdef012345.json").write_text(json.dumps({"title": "タスクA", "summary": "要約"}), encoding="utf-8")
+                self.assertEqual(call("GET", "/api/home")["projects"][0]["reports"], [
+                    {"date": "2026-11-14", "task_id": "abcdef012345", "title": "タスクA", "summary": "要約"},
+                    {"date": "2026-11-13", "task_id": None, "title": "プロジェクト全体", "summary": ""},
+                ])
                 self.assertEqual(call("GET", "/api/home/reports/2026-11-13")["html"], "<h1>日報</h1>")
+                self.assertEqual(call("GET", "/api/home/reports/2026-11-14/abcdef012345"), {"date": "2026-11-14", "task_id": "abcdef012345", "html": "<h1>タスク日報</h1>"})
+                with self.assertRaises(HTTPError) as missing:
+                    call("GET", "/api/home/reports/2026-11-14/fedcba543210")
+                self.assertEqual(missing.exception.code, 404)
                 with self.assertRaises(HTTPError) as error:
                     call("GET", "/api/home/reports/..%2Fsecret")
                 self.assertEqual(error.exception.code, 404)

@@ -82,13 +82,13 @@ HTML の文書は `app/static/html-document.mjs` が表示します。`<script>`
 
 ## ホームと定時実行
 
-`GET /api/home` は登録済みの全リポジトリについて、タスクのカード情報（`display_status`・`plan_approved` など）、メモ、担当 Agent、日報の日付、最近の夜間記録を返します。そのほかの API は `repo` クエリで対象を選びます。
+`GET /api/home` は登録済みの全リポジトリについて、タスクのカード情報（`display_status`・`plan_approved` など）、メモ、担当 Agent、日報の一覧、最近の夜間記録を返します。日報の一覧 `reports` は `{date, task_id, title, summary}` の配列（新しい日が先、最大 100 件）で、以前のプロジェクト全体の日報は `task_id` が `null`、`title` が「プロジェクト全体」の項目になります。そのほかの API は `repo` クエリで対象を選びます。
 
 | API | 内容 |
 | --- | --- |
 | `POST /api/home/memos`・`PATCH`/`DELETE /api/home/memos/<id>` | メモ `{title, body, allow_agent}` の登録・編集・削除 |
 | `PATCH /api/home/agent` | 担当 Agent `{provider, model}` の保存 |
-| `GET /api/home/reports/<YYYY-MM-DD>` | 日報 HTML `{date, html}` |
+| `GET /api/home/reports/<YYYY-MM-DD>/<タスクID>` | そのタスクの日報 HTML `{date, task_id, html}`（`/<YYYY-MM-DD>` だけだと、以前のプロジェクト全体の日報） |
 | `POST`/`DELETE /api/tasks/<id>/plan-approval` | 計画の承認・取り消し。承認は `can_implement` のときだけ、実行中は不可 |
 
 承認は `task.json` の `plan_approval: {plan_hash, approved_at, source}` に保存します（`source` は `user` か `memo`）。`read_task` は保存中の計画の hash と一致し、`can_implement` のときだけ派生値 `plan_approved` を真にします。夜間に自動実行した hash は `auto_run_plan_hash` に記録し、開始できなかった場合は元に戻します。
@@ -101,11 +101,11 @@ HTML の文書は `app/static/html-document.mjs` が表示します。`<script>`
 | `agent.json` | 担当 Agent `{provider, model}` |
 | `scheduler.json` | 最後に処理した回 `{nightly, daily_report}`（日本時間の ISO 8601） |
 | `nightly/YYYY-MM-DD.json` | 夜間実行の記録 `{date, project, started_at, finished_at, entries}`。`entries` は `{kind, task_id, title, run, state, message, ...}` |
-| `daily-reports/YYYY-MM-DD.html` | 対象日の日報 |
+| `daily-reports/YYYY-MM-DD/<タスクID>.html` と `.json` | 対象日のタスクごとの日報と、タイトル・要約・作成時刻の記録。`daily-reports/YYYY-MM-DD.html` は、以前のプロジェクト全体の日報（読み取りだけ） |
 
 スケジューラは `server.py` の `main` が起動するスレッドで、30 秒ごとに各プロジェクトの直近の 0:00・6:00 の回と `scheduler.json` を比べ、未処理の回をプロジェクトごとのスレッドで順に実行します。逃した回が複数あっても直近の 1 回だけ実行します。`scheduler.json` が無い初回は、実行せずに直近の回を処理済みとして保存します。夜間処理は Agent の各 run の終了を `AgentManager.get_run` で待ってから次へ進みます。実装済みのタスクは `start_implementation` では前回の変更ファイルを引き継げないため、02 のチャット（`start_chat(phase="result")`）で追加実験を依頼します。
 
-日報は 6:00 の回で、前日（日本時間 0:00–24:00）に `updated_at` が変わったタスクか、同じ夜（当日 0:00）の夜間記録がある場合だけ作ります。担当 Agent を Codex では `--sandbox read-only`、Claude Code では編集ツールを禁止して起動し、JSON 応答 `{summary, html}` の HTML から `<script>` を除いて保存します。画面は `sandbox` 属性付き iframe の `srcdoc` で表示します。判定ロジックは時刻を引数で受け取るため、`tests/test_home.py` で時刻を固定して確認できます。
+日報は 6:00 の回で、前日（日本時間 0:00–24:00）に `updated_at` が変わったタスクと、同じ夜（当日 0:00）の夜間記録に出てくるタスクについて、**タスクごとに 1 回ずつ** Agent を呼んで、独立した日報を作ります。プロジェクト全体のまとめは作りません。指示文は、そのタスクだけを扱うこと、結論と要対応を上部に置くこと、そのタスクの夜間の自動実行記録と結び付いたメモだけを渡すことを求めます。1 つのタスクの生成が失敗しても、ほかのタスクの日報は作り、最後に失敗したタスク名をまとめて例外にします（スケジューラがログに出し、その回は処理済みになります）。担当 Agent を Codex では `--sandbox read-only`、Claude Code では編集ツールを禁止して起動し、JSON 応答 `{summary, html}` の HTML から `<script>` を除いて保存します。画面は `sandbox` 属性付き iframe の `srcdoc` で表示します。判定ロジックは時刻を引数で受け取るため、`tests/test_home.py` で時刻を固定して確認できます。
 
 ## Markdown と数式
 
