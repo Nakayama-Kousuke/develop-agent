@@ -173,3 +173,15 @@ button.home-chip { cursor:pointer }
 .home-report-new { background:#6bb8d0; color:#0f232b; border-radius:999px; padding:0 7px; font-size:10px; line-height:16px }
 .home-report-list-link { border:0; background:none; color:#8c9a8e; font-size:11px; text-decoration:underline; padding:0; cursor:pointer }
 .home-report-list-link:hover { color:#d3ddd4 }
+
+/* Daily reports are listed per task. */
+.home-report-group { display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px 8px; padding-right:10px; border-right:1px solid #2d372e }
+.home-report-group:last-child { border-right:0; padding-right:0 }
+.home-report-group-label { color:#9eac9f; font-size:11px; white-space:nowrap }
+.home-report-group-label strong { color:#e2e9e3 }
+.home-report-more { color:#7d8a7f; font-size:11px }
+.home-report-open.unread { border-color:#6bb8d0; background:#244351; color:#e4f4fa }
+.home-report-days { display:flex; flex-direction:column; gap:7px; margin-bottom:6px }
+.home-report-day { display:flex; flex-wrap:wrap; align-items:center; gap:5px 6px }
+.home-report-day-label { color:#8c9a8e; font-size:10px; min-width:7.5em }
+.home-report-day .home-report-open { padding:3px 9px; font-size:11px }

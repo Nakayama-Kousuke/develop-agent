@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.memos import home_dir, list_memos
-from app.storage import DEFAULT_CODEX_MODEL, MODEL_NAME, list_tasks, read_chat, read_task, write_text
+from app.storage import DEFAULT_CODEX_MODEL, MODEL_NAME, TASK_ID, list_tasks, read_chat, read_task, write_text
 from app.task_status import display_status
 
 
@@ -63,17 +63,33 @@ def task_summaries(tasks_root: Path, active_tasks: set[str]) -> list[dict]:
     return summaries
 
 
-def report_dates(tasks_root: Path) -> list[str]:
-    """Return saved daily report dates for tasks_root, newest first."""
+def report_entries(tasks_root: Path, limit: int = 100) -> list[dict]:
+    """Return up to limit saved daily reports as {date, task_id, title, summary}, newest day first; a task_id of None marks an older whole-project report."""
     directory = home_dir(tasks_root) / "daily-reports"
-    return sorted((path.stem for path in directory.glob("*.html") if REPORT_DATE.fullmatch(path.stem)), reverse=True) if directory.is_dir() else []
+    if not directory.is_dir():
+        return []
+    entries = []
+    days = sorted({path.stem for path in directory.iterdir() if REPORT_DATE.fullmatch(path.stem)}, reverse=True)
+    for day in days:
+        for path in sorted((directory / day).glob("*.html")) if (directory / day).is_dir() else []:
+            if TASK_ID.fullmatch(path.stem):
+                info = json.loads(path.with_suffix(".json").read_text(encoding="utf-8")) if path.with_suffix(".json").exists() else {}
+                entries.append({"date": day, "task_id": path.stem, "title": info.get("title") or path.stem, "summary": info.get("summary", "")})
+        if (directory / f"{day}.html").is_file():
+            entries.append({"date": day, "task_id": None, "title": "プロジェクト全体", "summary": ""})
+        if len(entries) >= limit:
+            break
+    return entries[:limit]
 
 
-def read_report(tasks_root: Path, date: str) -> str:
-    """Return the daily report HTML saved for date under tasks_root."""
+def read_report(tasks_root: Path, date: str, task_id: str | None = None) -> str:
+    """Return the daily report HTML saved for date under tasks_root, for task_id or (without it) the older whole-project report."""
     if not REPORT_DATE.fullmatch(date):
         raise ValueError("日付は YYYY-MM-DD で指定してください")
-    return (home_dir(tasks_root) / "daily-reports" / f"{date}.html").read_text(encoding="utf-8")
+    if task_id is not None and not TASK_ID.fullmatch(task_id):
+        raise ValueError("タスク ID が正しくありません")
+    directory = home_dir(tasks_root) / "daily-reports"
+    return (directory / date / f"{task_id}.html" if task_id else directory / f"{date}.html").read_text(encoding="utf-8")
 
 
 def nightly_records(tasks_root: Path, limit: int = 14) -> list[dict]:
@@ -94,6 +110,6 @@ def project_home(project: HomeProject) -> dict:
         "tasks": task_summaries(project.tasks_root, active_tasks),
         "memos": list_memos(project.tasks_root),
         "agent": read_agent_settings(project.tasks_root),
-        "reports": report_dates(project.tasks_root),
+        "reports": report_entries(project.tasks_root),
         "nightly": nightly_records(project.tasks_root),
     }

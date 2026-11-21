@@ -154,9 +154,9 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/") and not self.load_context():
             return
         if path.startswith("/api/home/reports/"):
-            date = path.removeprefix("/api/home/reports/")
+            date, _, task_id = path.removeprefix("/api/home/reports/").partition("/")
             try:
-                self.send_json(200, {"date": date, "html": read_report(self.tasks_root, date)})
+                self.send_json(200, {"date": date, "task_id": task_id or None, "html": read_report(self.tasks_root, date, task_id or None)})
             except (FileNotFoundError, ValueError):
                 self.send_json(404, {"error": "日報が見つかりません"})
             return
