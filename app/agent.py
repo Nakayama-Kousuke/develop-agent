@@ -7,6 +7,7 @@ import shlex
 import shutil
 import subprocess
 import threading
+from html import escape
 from pathlib import Path
 from uuid import uuid4
 
@@ -568,12 +569,13 @@ class AgentManager:
                 has_report = self._validate_result(task_id, response)
                 after = self._change_snapshot(code_root)
                 changed = sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+                if not has_report and (changed or response["outcome"] != "inconclusive" or not response["needs_followup"]):
+                    self._write_validation_fallback(task_id, response, changed)
+                    has_report = True
                 if has_report:
                     task = append_report(self.tasks_root, task_id, response["outcome"], changed, response["evidence_files"], run["provider"], run["model"], response["needs_followup"], commit_message=response.get("commit_message", ""))
                     report_number = task["reports"][-1]["number"]
                 else:
-                    if changed or response["outcome"] != "inconclusive" or not response["needs_followup"]:
-                        raise ValueError("A changed implementation or completed validation needs a report")
                     previous = run["previous_implementation"]
                     set_implementation(self.tasks_root, task_id, previous["state"], previous.get("changed_files", []), previous.get("provider", run["provider"]), previous.get("model", run["model"]), previous.get("validation_outcome", ""), True)
                     report_number = None
@@ -644,8 +646,8 @@ class AgentManager:
             instructions = (
                 "02 検証結果チャットです。依頼が検証だけならコードを変更せず、修正が必要ならコードを直して再検証してください。"
                 "コードを変更した場合は、JSONのcommit_messageに簡潔な日本語のコミットメッセージ案を書いてください。"
-                "新しい結果が得られた場合は、今回分だけの独立したレポートを report-draft.html に書いてください。"
-                "過去のレポートは編集しないでください。結果がまだない場合はレポートを書かず、チャットで理由を説明してください。"
+                "コードを変更した場合や新しい検証結果が得られた場合は、今回分だけの独立したレポートを report-draft.html に書いてください。"
+                "過去のレポートは編集しないでください。今回の変更も新しい検証結果もない場合は、レポートを書かず、outcome を inconclusive、needs_followup を true にしてチャットで回答してください。"
                 f"{evidence_rule()}"
             )
             references = "references/02-validation.md と assets/result-template.html"
@@ -700,6 +702,22 @@ class AgentManager:
             f"親タスク: {task['title']}\n計画: {task['plan']}\n分割前のcommit: {task['pre_split_commit']}\n分割前の検証: {task['result']}\n子タスク:\n{details}"
             + (f"\n今回の総括への追加指示（計画は変更しない）:\n{additional_instruction}" if additional_instruction else "")
         )
+
+    def _write_validation_fallback(self, task_id: str, response: dict, changed: list[str]) -> None:
+        """Write a draft from the validated Agent response and changed paths for task_id."""
+        message = escape(response["message"].strip()) or "Agent の回答に説明がありません。"
+        changed_items = "".join(f"<li><code>{escape(path)}</code></li>" for path in changed)
+        evidence_items = "".join(f"<li><code>{escape(path)}</code></li>" for path in response["evidence_files"])
+        html = (
+            "<h1>検証レポート（自動生成）</h1>\n"
+            "<p>Agent の回答をもとに保存した簡易レポートです。</p>\n"
+            f"<h2>Agent の回答</h2><pre>{message}</pre>\n"
+        )
+        if changed_items:
+            html += f"<h2>変更ファイル</h2><ul>{changed_items}</ul>\n"
+        if evidence_items:
+            html += f"<h2>検証資料</h2><ul>{evidence_items}</ul>\n"
+        write_text(report_draft_path(self.tasks_root, task_id), html)
 
     def _validate_result(self, task_id: str, response: dict) -> bool:
         """Validate a task response and return whether its draft has content."""
