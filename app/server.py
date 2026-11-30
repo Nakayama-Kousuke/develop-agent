@@ -82,6 +82,17 @@ class Handler(BaseHTTPRequestHandler):
         """Read a JSON request body and return its object value."""
         return json.loads(self.rfile.read(int(self.headers["Content-Length"])))
 
+    def send_report_document(self, html: str) -> None:
+        """Send stored report HTML as a sandboxed browser document."""
+        body = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'self'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def present_task(self, task: dict) -> dict:
         """Add the task's current display status and return its API record."""
         with self.agent.lock:
@@ -156,9 +167,14 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/home/reports/"):
             date, _, task_id = path.removeprefix("/api/home/reports/").partition("/")
             try:
-                self.send_json(200, {"date": date, "task_id": task_id or None, "html": read_report(self.tasks_root, date, task_id or None)})
+                html = read_report(self.tasks_root, date, task_id or None)
             except (FileNotFoundError, ValueError):
                 self.send_json(404, {"error": "日報が見つかりません"})
+                return
+            if parse_qs(parsed.query).get("format") == ["html"]:
+                self.send_report_document(html)
+            else:
+                self.send_json(200, {"date": date, "task_id": task_id or None, "html": html})
             return
         if path == "/api/agent":
             self.send_json(200, self.agent.availability())

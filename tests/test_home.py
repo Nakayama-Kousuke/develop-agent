@@ -425,6 +425,14 @@ class HomeApiTest(unittest.TestCase):
                 ])
                 self.assertEqual(call("GET", "/api/home/reports/2026-11-13")["html"], "<h1>日報</h1>")
                 self.assertEqual(call("GET", "/api/home/reports/2026-11-14/abcdef012345"), {"date": "2026-11-14", "task_id": "abcdef012345", "html": "<h1>タスク日報</h1>"})
+                for path, html in [
+                    ("2026-11-13", "<h1>日報</h1>"),
+                    ("2026-11-14/abcdef012345", "<h1>タスク日報</h1>"),
+                ]:
+                    with urlopen(f"http://127.0.0.1:{http.server_port}/api/home/reports/{path}?format=html") as response:
+                        self.assertEqual(response.headers.get_content_type(), "text/html")
+                        self.assertIn("sandbox; default-src 'none'", response.headers["Content-Security-Policy"])
+                        self.assertEqual(response.read().decode("utf-8"), html)
                 with self.assertRaises(HTTPError) as missing:
                     call("GET", "/api/home/reports/2026-11-14/fedcba543210")
                 self.assertEqual(missing.exception.code, 404)

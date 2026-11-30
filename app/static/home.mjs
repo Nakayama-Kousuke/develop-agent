@@ -351,12 +351,14 @@ function reportKey(project, entry) {
   return entry.task_id ? `${project.id}/${entry.date}/${entry.task_id}` : `${project.id}/${entry.date}`;
 }
 
-async function openReport(project, entry) {
+function openReport(project, entry) {
   /** Load one daily report (a task's, or an older whole-project one) into the sandboxed viewer and mark it as read; return nothing. */
   try {
-    const report = await context.api(entry.task_id ? `/api/home/reports/${entry.date}/${entry.task_id}` : `/api/home/reports/${entry.date}`, {}, project.id);
+    const path = `/api/home/reports/${entry.date}${entry.task_id ? `/${entry.task_id}` : ''}`;
+    const url = `${path}?${new URLSearchParams({repo: project.id, format: 'html'})}`;
     $('#home-report-title').textContent = `${project.name} / ${entry.task_id ? `${entry.title} / ` : ''}${entry.date} の日報`;
-    $('#home-report-frame').srcdoc = report.html;
+    $('#home-report-tab').href = url;
+    $('#home-report-frame').src = url;
     $('#home-report-dialog').showModal();
     store(reportsSeenStorageKey, JSON.stringify([...seenReports().add(reportKey(project, entry))].slice(-300)));
     renderReportNotice();
