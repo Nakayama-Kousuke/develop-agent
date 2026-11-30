@@ -53,8 +53,10 @@ button.home-chip { cursor:pointer }
 .home-night-task { border:0; background:none; color:#d7e6d8; padding:0; font-size:11px; text-decoration:underline; text-align:left }
 .home-night-task:disabled { text-decoration:none }
 .home-report-dialog { width:min(1100px,calc(100vw - 32px)); padding:16px }
-.home-report-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px }
-.home-report-dialog iframe { width:100%; height:min(78vh,900px); border:1px solid #3a483c; border-radius:6px; background:#fff }
+.home-report-head { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:10px }
+.home-report-head strong { flex:1 1 220px }
+.home-report-head a { color:inherit }
+.home-report-dialog iframe { display:block; width:100%; height:min(78vh,900px); border:1px solid #3a483c; border-radius:6px; background:#fff }
 
 /* Task stages shared by home cards, the task tree, and the task status pill. */
 .tree-status.planning::before,.status-pill.planning::before { content:'✎' }
