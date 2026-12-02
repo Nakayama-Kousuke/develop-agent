@@ -1,4 +1,4 @@
-"""Check read-only file browsing paths, listings, content, and HTTP API."""
+"""Check file browsing paths, listings, content, saving, and HTTP API."""
 
 import json
 import os
@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from app import server
-from app.file_browser import list_directory, read_content, resolve_path
+from app.file_browser import list_directory, read_content, resolve_path, write_text
 from app.repositories import RepositoryRegistry
 
 
@@ -78,6 +78,27 @@ class FileBrowserTest(unittest.TestCase):
             read_content(self.root, "src")
 
 
+class FileWriteTest(unittest.TestCase):
+    """Check saving edited text with conflict detection."""
+
+    def test_write_text_checks_version_and_keeps_crlf(self):
+        """Save only with a matching version, keep CRLF, reject binary; return nothing."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "a.txt").write_bytes(b"one\r\ntwo\r\n")
+            (root / "b.bin").write_bytes(b"\0\1\2")
+            opened = read_content(root, "a.txt")
+            saved = write_text(root, "a.txt", "one\nthree\n", opened["version"])
+            self.assertEqual((root / "a.txt").read_bytes(), b"one\r\nthree\r\n")
+            self.assertNotEqual(saved["version"], opened["version"])
+            with self.assertRaises(FileExistsError):
+                write_text(root, "a.txt", "x", opened["version"])
+            with self.assertRaises(ValueError):
+                write_text(root, "b.bin", "x", read_content(root, "b.bin")["version"])
+            with self.assertRaises(ValueError):
+                write_text(root, "../x.txt", "x", "0")
+
+
 class FileApiTest(unittest.TestCase):
     """Check file API routes for a registered repository and a task worktree."""
 
@@ -136,6 +157,24 @@ class FileApiTest(unittest.TestCase):
                 with self.assertRaises(HTTPError) as error:
                     get("/content", path="task-only.txt")
                 self.assertEqual(error.exception.code, 404)
+
+                def put(**body):
+                    """Send a save request and return the HTTP status and JSON."""
+                    request = Request(f"{base}/api/files/content?repo=sample", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="PUT")
+                    try:
+                        with urlopen(request) as response:
+                            return response.status, json.load(response)
+                    except HTTPError as error:
+                        return error.code, json.load(error)
+
+                with get("/content", task=task["id"], path="task-only.txt") as response:
+                    version = json.load(response)["version"]
+                status, saved = put(task=task["id"], path="task-only.txt", content="edited\n", version=version)
+                self.assertEqual((status, saved["text"]), (200, "edited\n"))
+                self.assertEqual((worktree / "task-only.txt").read_text(encoding="utf-8"), "edited\n")
+                self.assertEqual(put(task=task["id"], path="task-only.txt", content="stale", version=version)[0], 409)
+                self.assertEqual(put(path="page.html", content="x", version="0")[0], 400)
+                self.assertEqual((repo / "page.html").read_text(encoding="utf-8"), "<script>alert(1)</script>")
             finally:
                 http.shutdown()
                 http.server_close()

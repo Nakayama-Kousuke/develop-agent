@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 from app import resources, usage
 from app.agent import AgentManager
-from app.file_browser import browse_root, list_directory, raw_headers, read_content, resolve_path
+from app.file_browser import browse_root, list_directory, raw_headers, read_content, resolve_path, write_text
 from app.attachments import MAX_ATTACHMENT_BYTES, attachment_path, save_attachment
 from app.evidence import MAX_EVIDENCE_BYTES, evidence_path, list_evidence, save_evidence
 from app.home import HomeProject, project_home, read_report, save_agent_settings
@@ -104,7 +104,7 @@ class Handler(BaseHTTPRequestHandler):
         return {**task, "storage_path": str(task_dir(self.tasks_root, task["id"])), "can_implement": full_task["can_implement"], "child_proposals": proposals, "active": active, "active_run_id": active_run_id, "child_count": len(children), "display_status": display_status(full_task, read_chat(self.tasks_root, task["id"], "plan"), active, children)}
 
     def send_file_view(self, path: str, query: dict) -> None:
-        """Send a read-only directory listing, file content, or raw file for query."""
+        """Send a directory listing, file content, or raw file for query."""
         try:
             root = browse_root(self.workflow, self.tasks_root, query.get("task", [None])[0])
             relative = query.get("path", [""])[0]
@@ -126,6 +126,32 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "ファイルが見つかりません"})
         except (NotADirectoryError, IsADirectoryError, ValueError) as error:
             self.send_json(400, {"error": str(error)})
+
+    def save_file(self) -> None:
+        """Save edited text into a task worktree file from a JSON body; send the new file metadata."""
+        try:
+            body = self.read_json()
+            task_id = body.get("task")
+            root = browse_root(self.workflow, self.tasks_root, task_id)
+            if root["kind"] != "worktree":
+                raise ValueError("編集できるのはタスクの作業ツリーのファイルだけです")
+            if self.agent.related_active(task_id):
+                raise ValueError("Agent の実行中は編集できません")
+            self.send_json(200, write_text(root["path"], body["path"], body["content"], body["version"]))
+        except FileNotFoundError:
+            self.send_json(404, {"error": "ファイルが見つかりません"})
+        except FileExistsError as error:
+            self.send_json(409, {"error": str(error)})
+        except (KeyError, TypeError, NotADirectoryError, IsADirectoryError, ValueError) as error:
+            self.send_json(400, {"error": str(error)})
+
+    def do_PUT(self) -> None:
+        """Handle PUT /api/files/content to save an edited file."""
+        if urlparse(self.path).path != "/api/files/content":
+            self.send_error(404)
+            return
+        if self.load_context():
+            self.save_file()
 
     def do_GET(self) -> None:
         """Return a task list, one task, or a static GUI asset."""

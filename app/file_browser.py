@@ -1,4 +1,4 @@
-"""Resolve, list, and read repository files for the read-only file browser."""
+"""Resolve, list, read, and save repository files for the file browser."""
 
 import mimetypes
 from datetime import datetime, timezone
@@ -49,6 +49,12 @@ def relative_name(root: Path, path: Path) -> str:
     return "" if value == "." else value
 
 
+def file_version(path: Path) -> str:
+    """Return a change token (mtime in ns and size) for the file at path."""
+    stat = path.stat()
+    return f"{stat.st_mtime_ns}-{stat.st_size}"
+
+
 def modified_time(path: Path) -> str:
     """Return the file's modification time as an ISO 8601 UTC string."""
     return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
@@ -96,7 +102,7 @@ def read_content(root: Path, relative: str, limit: int = MAX_TEXT_BYTES) -> dict
         raise IsADirectoryError("ファイルではありません")
     size = path.stat().st_size
     media_type = guess_type(path)
-    result = {"path": relative_name(root, path), "name": path.name, "size": size, "modified": modified_time(path), "mime": media_type, "truncated": False, "text": None}
+    result = {"path": relative_name(root, path), "name": path.name, "size": size, "modified": modified_time(path), "version": file_version(path), "mime": media_type, "truncated": False, "text": None}
     if media_type.startswith("image/"):
         return {**result, "kind": "image"}
     with path.open("rb") as source:
@@ -120,3 +126,25 @@ def raw_headers(path: Path, download: bool) -> dict[str, str]:
         headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(path.name, safe='')}"
     return headers
 
+
+
+def write_text(root: Path, relative: str, text: str, version: str) -> dict:
+    """Overwrite an existing UTF-8 text file when its version still matches; return fresh metadata.
+
+    Raises FileExistsError on a version mismatch, ValueError for non-text or oversized files.
+    """
+    path = resolve_path(root, relative)
+    if not path.is_file():
+        raise IsADirectoryError("ファイルではありません")
+    if file_version(path) != version:
+        raise FileExistsError("ファイルが開いた後に変更されています。開き直して差分を確認してください")
+    original = path.read_bytes()
+    if len(original) > MAX_TEXT_BYTES or decode_text(original, False) is None:
+        raise ValueError("テキストとして編集できないファイルです")
+    if b"\r\n" in original:
+        text = text.replace("\r\n", "\n").replace("\n", "\r\n")
+    data = text.encode("utf-8")
+    if len(data) > MAX_TEXT_BYTES:
+        raise ValueError("編集できるのは 1 MB までです")
+    path.write_bytes(data)
+    return read_content(root, relative)

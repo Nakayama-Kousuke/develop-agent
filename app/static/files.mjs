@@ -2,7 +2,7 @@ import { resolveRelative } from './file-links.mjs';
 import { renderMarkdown } from './markdown.mjs';
 
 const modeStorageKey = 'develop-agent.files.mode';
-const view = { repository: 'develop-agent', taskId: null, selected: null, request: 0, mode: 'source', file: null, pendingHash: '' };
+const view = { repository: 'develop-agent', taskId: null, selected: null, request: 0, mode: 'source', file: null, pendingHash: '', editing: false, draft: '' };
 
 function preferredMode() {
   /** Return the saved source/preview choice for Markdown and HTML files, defaulting to source. */
@@ -61,7 +61,7 @@ function ensureDialog() {
   dialog = element('dialog', 'file-browser-dialog');
   dialog.setAttribute('aria-label', 'プロジェクトのファイル');
   dialog.innerHTML = `
-    <div class="file-browser-head"><div><div class="dialog-eyebrow">PROJECT FILES / READ ONLY</div><h2>ファイル</h2><p class="file-browser-root"></p></div><button type="button" class="subtle-button file-browser-close" aria-label="ファイル表示を閉じる">閉じる</button></div>
+    <div class="file-browser-head"><div><div class="dialog-eyebrow">PROJECT FILES</div><h2>ファイル</h2><p class="file-browser-root"></p></div><button type="button" class="subtle-button file-browser-close" aria-label="ファイル表示を閉じる">閉じる</button></div>
     <div class="file-browser-body">
       <nav class="file-tree" aria-label="ファイルツリー"></nav>
       <section class="file-pane" aria-label="ファイルの内容">
@@ -70,8 +70,9 @@ function ensureDialog() {
         <div class="file-pane-content"></div>
       </section>
     </div>`;
-  dialog.querySelector('.file-browser-close').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+  dialog.querySelector('.file-browser-close').addEventListener('click', () => { if (confirmDiscard()) dialog.close(); });
+  dialog.addEventListener('cancel', (event) => { if (!confirmDiscard()) event.preventDefault(); });
+  dialog.addEventListener('click', (event) => { if (event.target === dialog && confirmDiscard()) dialog.close(); });
   document.body.append(dialog);
   return dialog;
 }
@@ -177,6 +178,8 @@ function downloadLink(path) {
 
 async function showDirectory(path) {
   /** Show the entries of directory path in the content pane; return nothing. */
+  if (!confirmDiscard()) return;
+  view.editing = false;
   const request = ++view.request;
   view.file = null;
   markSelected(path);
@@ -262,6 +265,68 @@ function markdownOptions(filePath) {
   };
 }
 
+function isDirty() {
+  /** Return whether the editor holds unsaved changes; no arguments. */
+  return view.editing && view.draft !== view.file.text;
+}
+
+function confirmDiscard() {
+  /** Ask before dropping unsaved edits; return true when it is safe to continue. */
+  return !isDirty() || window.confirm('未保存の変更があります。破棄しますか？');
+}
+
+function startEditing() {
+  /** Switch the open text file into edit mode; return nothing. */
+  view.editing = true;
+  view.draft = view.file.text;
+  renderFileBody();
+}
+
+function stopEditing() {
+  /** Leave edit mode after confirming that unsaved edits may be dropped; return nothing. */
+  if (!confirmDiscard()) return;
+  view.editing = false;
+  renderFileBody();
+}
+
+async function saveFile(status) {
+  /** Save the draft to the server with the opened version and report the result in status; return nothing. */
+  status.textContent = '保存中…';
+  status.className = 'file-edit-status';
+  try {
+    const response = await fetch(fileUrl('/content', view.file.path), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task: view.taskId, path: view.file.path, content: view.draft, version: view.file.version }) });
+    const value = await response.json();
+    if (!response.ok) throw new Error(value.error || '保存できませんでした');
+    view.file = value;
+    view.draft = value.text;
+    dialog.querySelector('.file-pane-meta').textContent = `${formatSize(value.size)} ・ 更新 ${formatTime(value.modified)} ・ ${value.mime}`;
+    status.textContent = '保存しました';
+  } catch (error) {
+    status.textContent = error.message;
+    status.className = 'file-edit-status error';
+  }
+}
+
+function editorView() {
+  /** Build the textarea editor with save and cancel controls for the open file; return the container. */
+  const wrapper = element('div', 'file-editor');
+  const bar = element('div', 'file-edit-bar');
+  const status = element('span', 'file-edit-status');
+  const area = element('textarea', 'file-edit-area');
+  area.value = view.draft;
+  area.spellcheck = false;
+  area.setAttribute('aria-label', `${view.file.path} の編集`);
+  const save = () => saveFile(status);
+  area.addEventListener('input', () => { view.draft = area.value; status.textContent = isDirty() ? '未保存の変更があります' : ''; status.className = 'file-edit-status'; });
+  area.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 's') { event.preventDefault(); save(); }
+    if (event.key === 'Tab' && !event.shiftKey) { event.preventDefault(); area.setRangeText('\t', area.selectionStart, area.selectionEnd, 'end'); area.dispatchEvent(new Event('input')); }
+  });
+  bar.append(actionButton('保存 (Ctrl+S)', save), actionButton('編集を終える', stopEditing), status);
+  wrapper.append(bar, area);
+  return wrapper;
+}
+
 function renderFileBody() {
   /** Render the loaded file in the current source/preview mode; return nothing. */
   const file = view.file;
@@ -269,8 +334,10 @@ function renderFileBody() {
   const actions = dialog.querySelector('.file-pane-actions');
   const extension = file.name.split('.').pop().toLowerCase();
   const previewable = file.kind === 'text' && !file.truncated && (['md', 'markdown'].includes(extension) || ['html', 'htm'].includes(extension));
+  const editable = Boolean(view.taskId) && file.kind === 'text' && !file.truncated;
   actions.replaceChildren();
-  if (previewable) {
+  if (editable && !view.editing) actions.append(actionButton('編集', startEditing));
+  if (previewable && !view.editing) {
     actions.append(actionButton('ソース', () => chooseMode('source'), view.mode === 'source'), actionButton('プレビュー', () => chooseMode('preview'), view.mode === 'preview'));
   }
   actions.append(copyButton(file.path), downloadLink(file.path));
@@ -284,6 +351,8 @@ function renderFileBody() {
     content.replaceChildren(image);
   } else if (file.kind === 'binary') {
     content.replaceChildren(element('p', 'file-pane-note', 'このファイルはテキストとして表示できません。ダウンロードして確認してください。'));
+  } else if (view.editing && editable) {
+    content.replaceChildren(editorView());
   } else if (previewable && view.mode === 'preview') {
     content.replaceChildren(['html', 'htm'].includes(extension) ? htmlPreview(file.text) : renderMarkdown(file.text, null, markdownOptions(file.path)));
     scrollToHeading(view.pendingHash);
@@ -297,6 +366,8 @@ function renderFileBody() {
 
 async function showFile(path) {
   /** Load file path and show its text, image, or download notice; return nothing. */
+  if (!confirmDiscard()) return;
+  view.editing = false;
   const request = ++view.request;
   markSelected(path);
   renderCrumbs(path);
@@ -329,9 +400,9 @@ async function revealPath(path) {
 }
 
 export async function openFileBrowser({ repository = 'develop-agent', taskId = null, path = '' } = {}) {
-  /** Open the read-only browser for a repository or task worktree, optionally at path; return nothing. */
+  /** Open the file browser (editable for task worktrees) for a repository or task worktree, optionally at path; return nothing. */
   ensureDialog();
-  Object.assign(view, { repository, taskId, selected: null, file: null, mode: preferredMode(), pendingHash: '' });
+  Object.assign(view, { repository, taskId, selected: null, file: null, mode: preferredMode(), pendingHash: '', editing: false, draft: '' });
   const tree = dialog.querySelector('.file-tree');
   const rootLabel = dialog.querySelector('.file-browser-root');
   const list = element('ul', 'file-tree-children');
