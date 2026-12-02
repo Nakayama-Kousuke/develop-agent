@@ -1,4 +1,4 @@
-/* Resolve Markdown link and image destinations inside the read-only project file browser. */
+/* Resolve Markdown link and image destinations inside the project file browser. */
 
 function decode(value) {
   /** Percent-decode value; return it unchanged when it is not valid encoding. */

@@ -14,7 +14,7 @@
 | `app/git/workspace.py` | Git のブランチ、worktree、差分、コミット、`--no-ff` マージ |
 | `app/agent.py`・`app/agent_stream.py`・`app/claude_response.py` | CLI の起動、進捗表示、中断、応答の検証 |
 | `app/storage.py`・`app/evidence.py` | タスクと検証資料の保存 |
-| `app/file_browser.py`・`app/static/files.mjs` | プロジェクト内ファイルの閲覧（読み取り専用） |
+| `app/file_browser.py`・`app/static/files.mjs` | プロジェクト内ファイルの閲覧と、タスク作業ツリーのテキスト編集 |
 | `.codex/skills/research-workflow/` | Agent に渡す画面別の作業規則と応答形式 |
 | `app/home.py`・`app/memos.py`・`app/plan_approval.py` | ホームの集計、メモ、担当 Agent 設定、計画の承認 |
 | `app/scheduler.py`・`app/nightly.py`・`app/daily_report.py` | 0:00 の夜間実行と 6:00 の日報 |
@@ -62,7 +62,7 @@ HTML の文書は `app/static/html-document.mjs` が表示します。`<script>`
 
 ## ファイル参照
 
-`app/file_browser.py` は読み取り専用のファイル参照を扱います。書き込み API はありません。共通の問い合わせは `repo`（リポジトリ ID）、`task`（任意）、`path`（ルートからの相対パス）です。
+`app/file_browser.py` はファイル参照と、既存テキストの保存（`write_text`）を扱います。保存は `PUT /api/files/content`（本文 `task`・`path`・`content`・`version`）だけで、`task` を指定した作業ツリーに限ります（リポジトリ本体は 400）。`version` は `/api/files/content` が返す変更トークン（更新時刻 ns とサイズ）で、開いた後に変わっていれば 409 を返します。Agent の実行中（`related_active`）、バイナリ、1 MB 超は 400 です。元が CRLF のファイルは CRLF を保ちます。新規作成・削除・名前変更はありません。共通の問い合わせは `repo`（リポジトリ ID）、`task`（任意）、`path`（ルートからの相対パス）です。
 
 | API | 返す内容 |
 | --- | --- |
