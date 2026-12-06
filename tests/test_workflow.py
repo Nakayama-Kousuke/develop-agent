@@ -348,7 +348,7 @@ class WorkflowTest(unittest.TestCase):
                 "    else:\n"
                 "        (task / 'report-draft.html').write_text('# 検証結果\\n## 結論\\n> [!NOTE]\\n> **追加で画像を確認**', encoding='utf-8')\n"
                 "    (task / 'evidence' / 'plot.png').write_bytes(b'image-data')\n"
-                "    data = {'message': '追加の依頼を確認', 'outcome': 'inconclusive', 'evidence_files': ['evidence/plot.png'], 'needs_followup': True}\n"
+                "    data = {'message': '追加の依頼を確認', 'outcome': 'inconclusive', 'evidence_files': ['evidence/plot.png'] + (['evidence/play/log.json'] if latest == '存在しない資料を挙げて' else []), 'needs_followup': True}\n"
                 "Path(sys.argv[sys.argv.index('--output-last-message') + 1]).write_text(json.dumps(data, ensure_ascii=False))\n",
                 encoding="utf-8",
             )
@@ -392,6 +392,13 @@ class WorkflowTest(unittest.TestCase):
             task = read_task(tasks, task["id"])
             self.assertEqual(task["implementation"]["state"], "succeeded")
             self.assertEqual(len(task["reports"]), 4)
+            reports_before = len(read_task(tasks, task["id"])["reports"])
+            self._await_run(manager, manager.start_chat(task["id"], "result", "存在しない資料を挙げて")["id"])
+            task = read_task(tasks, task["id"])
+            self.assertEqual(len(task["reports"]), reports_before + 1)
+            self.assertEqual(task["reports"][-1]["evidence_files"], ["evidence/plot.png"])
+            self.assertIn("evidence/play/log.json", task["reports"][-1]["content"])
+            self.assertIn("参照できなかった検証資料", task["reports"][-1]["content"])
             self._await_run(manager, manager.start_chat(task["id"], "plan", "別案を検討")["id"])
             self.assertEqual(read_task(tasks, task["id"])["implementation"]["state"], "not_started")
 
