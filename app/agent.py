@@ -717,6 +717,9 @@ class AgentManager:
             html += f"<h2>変更ファイル</h2><ul>{changed_items}</ul>\n"
         if evidence_items:
             html += f"<h2>検証資料</h2><ul>{evidence_items}</ul>\n"
+        if response.get("unavailable_evidence_files"):
+            missing = "".join(f"<li><code>{escape(path)}</code></li>" for path in response["unavailable_evidence_files"])
+            html += f"<h2>参照できなかった検証資料</h2><p>次のファイルは evidence/ 直下に無いか、名前・拡張子の規則に合わないため、検証資料に含めていません。</p><ul>{missing}</ul>\n"
         write_text(report_draft_path(self.tasks_root, task_id), html)
 
     def _validate_result(self, task_id: str, response: dict) -> bool:
@@ -732,10 +735,15 @@ class AgentManager:
         ):
             raise ValueError("Agent returned an invalid validation response")
         files = response.get("evidence_files")
+        if not isinstance(files, list) or any(not isinstance(name, str) for name in files):
+            raise ValueError("Agent returned an invalid validation response")
         available = {f"evidence/{entry['name']}" for entry in list_evidence(self.tasks_root, task_id)}
-        if not isinstance(files, list) or any(not isinstance(name, str) or name not in available for name in files):
-            raise ValueError("Agent referenced a missing evidence file")
+        response["evidence_files"] = [name for name in files if name in available]
+        response["unavailable_evidence_files"] = [name for name in files if name not in available]
         draft = report_draft_path(self.tasks_root, task_id)
+        if response["unavailable_evidence_files"] and draft.read_text(encoding="utf-8").strip():
+            items = "".join(f"<li><code>{escape(name)}</code></li>" for name in response["unavailable_evidence_files"])
+            write_text(draft, draft.read_text(encoding="utf-8") + f"\n<h2>参照できなかった検証資料</h2><p>Agent が挙げた次のファイルは evidence/ 直下に無いか、名前・拡張子の規則に合わないため、検証資料に含めていません。</p><ul>{items}</ul>\n")
         if not draft.read_text(encoding="utf-8").strip() and draft.with_suffix(".md").exists():
             raise ValueError(f"レポートは {draft.name} にHTMLで書いてください")
         return bool(draft.read_text(encoding="utf-8").strip())

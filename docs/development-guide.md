@@ -48,6 +48,8 @@ Agent の入力には会話の直近分、過去レポートの抜粋、最近�
 
 Claude Code の最終イベントでは `structured_output` を優先し、なければ `result` の JSON 文字列を読み込みます。有効な JSON オブジェクトが得られない場合は、原因と再実行前に変更を確認する案内をチャットに表示します。CLI 出力の末尾と標準エラーは `tasks/<タスクID>/diagnostics/claude-<実行ID>.json` に保存します。追加リポジトリのタスクでは `tasks/<リポジトリID>/<タスクID>/diagnostics/` に保存します。
 
+Agent が回答の `evidence_files` に挙げたファイルのうち、`evidence/` 直下に無いもの（サブフォルダ内など）や、名前・拡張子の規則に合わないものは、実行を失敗にせず検証資料から外します。外したファイルは `unavailable_evidence_files` に記録し、レポートの末尾に「参照できなかった検証資料」として列挙します（`app/agent.py` の `_validate_result`）。一覧が文字列の配列でない場合は従来どおり失敗です。
+
 01・02 のチャット画像は既存の資料 API で `evidence/` に保存し、`chat_plan.json` または `chat_result.json` の該当ユーザーメッセージにファイル名を記録します。送信時には同じタスクの画像か検証し、最大4枚・各10 MBを適用します。Codex CLI には現在の依頼に付いた画像を `--image` で渡します。Claude Code CLI には保存先を会話に示し、Read ツールで開くよう指示します。
 
 画像以外のチャット添付は `app/attachments.py` が扱います。拡張子を問わず `POST /api/tasks/<id>/attachments?name=<元の名前>` で受け取り、`attachments/<8桁の16進>-<安全な名前><拡張子>` に保存します（各100 MB以下）。チャットの送信本文 `files` に保存名を最大10件まで指定でき、同じタスクの `attachments/` にあるか検証してからユーザーメッセージの `files` に記録します。Agent への依頼文には保存先の絶対パスを示し、形式に合う方法で読み、編集しないよう指示します。`GET /api/tasks/<id>/attachments/<name>` は `application/octet-stream` と `Content-Disposition: attachment` でダウンロードだけを返します。
